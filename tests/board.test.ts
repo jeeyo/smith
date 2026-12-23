@@ -226,6 +226,53 @@ describe('Board', () => {
     expect(a.result?.commit).toBe('abc123');
   });
 
+  describe('prefers a reviewer of at least the author\'s tier', () => {
+    /** The author hands in a card in Thorough mode; returns its review card. */
+    const reviewOf = (author: string, extra: any[] = []) => {
+      board.setReviewMode('thorough');
+      const [a] = start(board, [task('A', { fileScope: ['a'] }), ...extra]);
+      board.claim(author, a.id);
+      const out = board.submit(author, a.id, { summary: 's', diff: { files: ['a'], lines: 1 } });
+      return board.data.cards[(out as any).reviewCardId];
+    };
+
+    it('while one is free, and only for a while', () => {
+      board = makeBoard([{ id: 'author', tier: 2 }, { id: 'weak', tier: 1 }, { id: 'same', tier: 2 }, { id: 'strong', tier: 3 }]);
+      const review = reviewOf('author');
+      expect(board.claimBlocker('weak', review)).toMatch(/kept for @same or @strong/);
+      expectCode(() => board.claim('weak', review.id), 'not_allowed');
+      expect(board.claimBlocker('same', review)).toBeNull();
+      expect(board.claimBlocker('strong', review)).toBeNull();
+      clock += LIMITS.reviewerWaitMs;
+      expect(board.claimBlocker('weak', review)).toBeNull();
+      expect(board.claimBlocker('author', review)).toMatch(/you wrote/);
+    });
+
+    it('but takes any other when the strong ones are busy or cannot run', () => {
+      board = makeBoard([{ id: 'author', tier: 3 }, { id: 'weak', tier: 1 }, { id: 'strong', tier: 3 }]);
+      const review = reviewOf('author', [task('B', { fileScope: ['b'] })]);
+      expect(board.claimBlocker('weak', review)).toMatch(/kept for @strong/);
+      board.canRun = p => p.id !== 'strong';
+      expect(board.claimBlocker('weak', review)).toBeNull();
+      board.canRun = () => true;
+      board.claim('strong', board.cards().find(c => c.title === 'B')!.id);
+      expect(board.claimBlocker('weak', review)).toBeNull();
+    });
+
+    it('but takes any other when the author is the only one of its tier', () => {
+      board = makeBoard([{ id: 'author', tier: 3 }, { id: 'weak', tier: 1 }]);
+      expect(board.claimBlocker('weak', reviewOf('author'))).toBeNull();
+    });
+
+    it('but not one that already failed the review', () => {
+      board = makeBoard([{ id: 'author', tier: 3 }, { id: 'weak', tier: 1 }, { id: 'strong', tier: 3 }]);
+      const review = reviewOf('author');
+      review.failedBy.push('strong');
+      expect(board.claimBlocker('weak', review)).toBeNull();
+      expect(board.claimBlocker('strong', review)).toMatch(/already attempted/);
+    });
+  });
+
   it('sends rejected work back and gives the next attempt to another peer (rule 11)', () => {
     board = makeBoard([{ id: 'a' }, { id: 'b' }, { id: 'c' }]);
     board.setReviewMode('thorough');

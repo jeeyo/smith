@@ -79,7 +79,7 @@ The server enforces these on every change. They are all the coordination there i
 3. **Editing.** Anyone can edit or cancel a card without an owner. A change to someone else's card is a proposal, which the owner answers. If the owner is gone, any peer can.
 4. **Scope.** The file scopes of two claimed cards must not overlap.
 5. **Scope on submit.** Changes outside the card's scope are refused. The peer undoes them or asks for a wider scope.
-6. **Review by someone else.** Never by the card's author.
+6. **Review by someone else.** Never by the card's author, and preferably by a peer of at least the author's tier (section 10).
 7. **Delegation.** `card_delegate` is an offer: the card is reserved for the named peer for ten minutes, then free to all. It cannot go back to someone who already passed it on.
 8. **Nobody sits on a card.** It returns when its holder fails, makes no progress, cannot run or leaves the team. Time alone never takes it away, so a pause or a restart costs nothing.
 9. **Acceptance is required** for every card.
@@ -134,7 +134,7 @@ Peers whose CLI is not installed or does not start are skipped until the CLIs ar
 
 ### 7.2 Tiers
 
-They matter only in a team of mixed models. Every worker starts at tier 2 and the user sets the others; Smith does not guess from a model's name. A card can set `minTier`. The board raises it when a card has bounced repeatedly at one tier and a higher one exists. A card no peer is good enough for goes to the user.
+They matter only in a team of mixed models. Every worker starts at tier 2 and the user sets the others; Smith does not guess from a model's name. A card can set `minTier`. The board raises it when a card has bounced repeatedly at one tier and a higher one exists. A card no peer is good enough for goes to the user. For reviews, tiers are a preference (section 10).
 
 ## 8. Changing the plan
 
@@ -163,6 +163,8 @@ Example: `claude-2` works on "route guards" and finds a field missing in the fin
 
 **Reviewers** start without history and get the card and the diff: a fresh view.
 
+A review is kept for peers of at least the author's tier while one of them is free, for up to five minutes. After that, or if none is free, any peer but the author may take it. This is not a hard rule, because the strongest worker's cards would then often have no reviewer, and a weaker peer's fresh view is better than none.
+
 **Verification** runs in every mode. When all cards are finished, one peer runs the spec's verify commands, or the project's own if the spec names none, and reports the exit codes. If it fails, that peer creates cards for what is wrong. A goal without a single finished work card is paused, not verified.
 
 ## 11. Limits
@@ -175,6 +177,7 @@ Example: `claude-2` works on "route guards" and finds a field missing in the fin
 | Delegations per card | 2 | Refused |
 | Plan edits per goal, after the first plan | 40 | Goal pauses |
 | Turns in a row without a file change | 3 | Card returns |
+| Wait of a review for a peer of the author's tier or above | 5 minutes | Any other peer may take it |
 | Wait of a ready card while peers are idle | 30 minutes | User is asked |
 | Summary; other texts of a peer | 600; 2,000 characters | Refused, so the peer shortens it |
 

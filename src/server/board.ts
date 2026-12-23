@@ -688,6 +688,8 @@ export class Board {
     if (card.kind === 'review') {
       const target = card.targetId ? this.data.cards[card.targetId] : undefined;
       if (target?.author === peerId) return 'you wrote the work under review';
+      const stronger = this.strongerReviewers(peerId, card);
+      if (stronger.length > 0) return `it is kept for ${stronger.map(p => `@${p.id}`).join(' or ')}, of at least the author's tier, for a few minutes`;
     }
     if (card.kind === 'work') {
       for (const other of this.cards()) {
@@ -704,6 +706,20 @@ export class Board {
       if (someoneElse) return 'you already attempted this card and another peer is free to take it';
     }
     return null;
+  }
+
+  /**
+   * The free peers a review is kept for before this one, whose tier is below the author's. It is
+   * a preference: with none free, or after a while, any peer but the author may review.
+   */
+  strongerReviewers(peerId: PeerId, card: Card): Peer[] {
+    const author = card.kind === 'review' ? this.data.peers[this.data.cards[card.targetId || '']?.author || ''] : undefined;
+    if (!author || (this.data.peers[peerId]?.tier ?? author.tier) >= author.tier) return [];
+    if (card.readySince === undefined || this.now() - card.readySince >= LIMITS.reviewerWaitMs) return [];
+    // One that failed this review does not count, or rule 11 would give it the next attempt too.
+    return this.workingPeers().filter(
+      p => p.tier >= author.tier && !card.failedBy.includes(p.id) && this.claimBlocker(p.id, card, { ignoreRule11: true }) === null
+    );
   }
 
   claimableFor(peerId: PeerId): Card[] {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Board } from '../../src/server/board.ts';
 import { scheduler } from '../../src/server/scheduler.ts';
 import { sessionChat } from '../../src/server/session-chat.ts';
+import { LIMITS } from '../../src/shared/board.ts';
 import { api, competent, finishCard, runScript, setReady, start, take, task, until, untilCompleted, useServer } from './support.ts';
 
 /**
@@ -62,6 +63,33 @@ describe('A goal that cannot move says so', () => {
     await untilCompleted(board, 4000);
     expect(board.data.goal.waitingForReview).toBeUndefined();
     expect(sessionChat.history(session.id).filter(m => m.content.includes('goes in without a review')).map(m => m.content.includes('as you chose'))).toEqual([reviewMode === 'thorough']);
+  });
+
+  it('and opens a review the strong worker leaves to a weaker one, without asking the user', async () => {
+    runScript(async (peer, tool) => {
+      if (peer.id === 'strong') return void (await tool('board_read'));
+      const card = await take(tool);
+      if (card) await finishCard(tool, card);
+    });
+    const { board } = await start(
+      [task('Work', 'a.txt', { minTier: 3 })],
+      [
+        { workerId: 'author', agentId: 'claude', model: 'opus', tier: 3 },
+        { workerId: 'strong', agentId: 'codex', model: 'sol', tier: 3 },
+        { workerId: 'weak', agentId: 'opencode', model: 'local/m', tier: 1 }
+      ],
+      { reviewMode: 'thorough' }
+    );
+    await until(() => !!board.data.goal.waitingReason, 'the goal to wait for a reviewer', 4000);
+    expect(board.data.goal.waitingReason).toMatch(/No worker of at least the author's tier has taken c2/);
+    const review = board.cards().find(c => c.kind === 'review')!;
+    expect(review.state).toBe('ready');
+
+    review.readySince! -= LIMITS.reviewerWaitMs;
+    scheduler.pokeAll();
+    await untilCompleted(board, 4000);
+    expect(review.state).toBe('done');
+    expect(review.thread.find(n => n.kind === 'result')?.author).toBe('weak');
   });
 
   it('and carries on by itself, reviewed, once the reviewer is back', async () => {

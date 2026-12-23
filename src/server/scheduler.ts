@@ -432,7 +432,9 @@ export class Scheduler extends EventEmitter {
     // Everyone who could take these cards has looked and left them. Waking the same peers for the
     // same cards would go on forever, so the user hears what they said and decides.
     let asked = false;
-    for (const card of open.filter(c => c.state === 'ready')) {
+    // A review its stronger reviewers left opens to the others on a later pass, so it is not asked about yet.
+    const kept = open.filter(c => c.state === 'ready' && board.workingPeers().some(p => board.strongerReviewers(p.id, c).length > 0));
+    for (const card of open.filter(c => c.state === 'ready' && !kept.includes(c))) {
       const leavers = active.filter(p => this.hasLeft(board.sessionId, p.id, board, card) && board.claimBlocker(p.id, card) === null);
       if (leavers.length === 0) continue;
       const said = leavers.map(p => `@${p.id}: ${this.left.get(`${board.sessionId}:${p.id}:${card.id}`)!.said || '(nothing)'}`).join('\n\n');
@@ -453,6 +455,11 @@ export class Scheduler extends EventEmitter {
     // An offer lapses by itself, on a later pass.
     const now = Date.now();
     if (open.some(c => c.offeredTo && c.offeredTo.until > now)) return;
+
+    if (kept.length > 0) {
+      board.setWaiting(`No worker of at least the author's tier has taken ${kept.map(c => c.id).join(', ')}. In a few minutes any other worker may do the review.`);
+      return;
+    }
 
     const stranded = board.strandedReviews();
     if (stranded.length > 0) {

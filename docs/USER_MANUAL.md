@@ -12,7 +12,7 @@ A session is a team of workers with its own Git worktree and branch. Create one 
 
 - **Repository and base branch.** Smith creates the branch `smith/<name>-<id>` and a worktree under `.worktrees/` in the repository. Your own checkout stays as it is until you merge.
 - **Workers.** Each is a CLI and a model. The models come from the CLI itself, so update the CLI to get newer ones; if it gives no list, type the model. You can add several on the same CLI, but workers on the same CLI and model share one subscription limit.
-- **Tier.** How capable the worker's model is, from 1 to 3. It only matters when you mix strong and weak models: a card can require a minimum tier. Every worker starts at 2, so set it yourself.
+- **Tier.** How capable the worker's model is, from 1 to 3. It only matters when you mix strong and weak models: a card can require a minimum tier, and reviews go to a worker of at least the author's tier if one is free. Every worker starts at 2, so set it yourself.
 - **MCP servers and skills.** Smith lists what your CLIs have configured. Nothing is picked at first; pick what this session needs and the workers go without the rest. Your CLI configuration is not changed.
 - **Review mode.** See section 6.
 - **Team.** Choose **Save as a new team** to keep this combination under a name. Later changes in the dialog apply to that session only, unless you choose **Save changes**.
@@ -107,6 +107,8 @@ The chat shows what each running worker is doing. The line turns yellow when the
 | Thorough | All. |
 
 You can change the mode at any time; it applies to cards submitted afterwards. With one worker, no cards are reviewed.
+
+In a team of mixed tiers, a review is kept for up to five minutes for a free worker of at least the author's tier. If none is free, or none takes it in that time, any worker but the author may do it.
 
 In every mode a worker runs the verify commands at the end. The goal is complete when they pass; otherwise the team continues.
 

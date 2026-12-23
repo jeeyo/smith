@@ -112,6 +112,8 @@ export const LIMITS = {
   longestRetryMs: 30 * 60_000,
   readyWaitMs: 30 * 60_000,
   offerMs: 10 * 60_000,
+  /** How long a review is kept for a free worker of at least the author's tier. */
+  reviewerWaitMs: 5 * 60_000,
   /** The longest texts a peer may write. Longer ones are refused, so nothing is lost unnoticed. */
   summaryChars: 600,
   noteChars: 2000
