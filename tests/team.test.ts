@@ -719,6 +719,8 @@ describe('Limits on a turn', () => {
       const board = boardStore.get(session.id);
       let answers = 0;
       let endFirst = () => {};
+      // Made before the turn, so that ending it counts even if its claim has not returned yet.
+      const firstEnded = new Promise<void>(done => { endFirst = done; });
       runWith(async (_peer, req, t) => {
         if (req.prompt.includes('## Answer the user now')) {
           answers++;
@@ -726,8 +728,7 @@ describe('Limits on a turn', () => {
         }
         if (board.cards()[0].state === 'ready') {
           await t('card_claim', { cardId: board.cards()[0].id });
-          await new Promise<void>(done => { endFirst = done; });
-          return;
+          return void (await firstEnded);
         }
         return untilAborted(req);
       });
