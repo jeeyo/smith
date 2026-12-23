@@ -63,7 +63,7 @@ Smith is a desktop app in which a leaderless team of coding agents works on a go
 
 When asked to tag or release `X.Y.Z`, first confirm the agent CLIs, then update **every** version reference before creating the tag:
 
-1. Run `npm run test:validation -- cli`. It checks the installed CLIs: that they accept the flags Smith passes, and still list their models and tools. It costs nothing. Tell the user the version of each CLI, whether it is the newest, and which were skipped because they are not installed. Real turns (their output events, and Cursor's config files) are only checked by `SMITH_LIVE`, which spends usage: ask the user whether to run it. Do not release with a failure here.
+1. Run `npm run test:validation -- cli`. It checks the installed CLIs: that they accept the flags Smith passes, still list their models and tools, and (except Cursor) work a turn with a scripted model. It costs nothing. Tell the user the version of each CLI, whether it is the newest, and which were skipped because they are not installed. Turns with a real model, and Cursor's output and config files, are only checked by `SMITH_LIVE`, which spends usage: ask the user whether to run it. Do not release with a failure here.
 2. `npm version X.Y.Z --no-git-tag-version` updates `package.json` and `package-lock.json`.
 3. Set the version in `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` and `Casks/smith.rb`.
 4. `cargo check --manifest-path src-tauri/Cargo.toml` updates `src-tauri/Cargo.lock`.

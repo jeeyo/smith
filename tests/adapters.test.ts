@@ -162,6 +162,7 @@ console.log(JSON.stringify({args: process.argv.slice(2), token: process.env.SMIT
       });
       expect(result.ok).toBe(true);
       const run = JSON.parse(result.text);
+      expect(run.args).toContain('--json');
       expect(run.args).toContain('--approve-for-me');
       expect(run.args).not.toContain('--dangerously-bypass-approvals-and-sandbox');
       expect(JSON.stringify(run.args)).not.toContain('test-board-token');

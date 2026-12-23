@@ -57,11 +57,12 @@ Everything is under `~/.smith`, or `SMITH_STORAGE_DIR`. Tests use a temporary fo
 
 | CLI | How a turn runs and gets the board | Run with the real CLI |
 |---|---|---|
-| Claude Code | `claude -p --output-format stream-json --mcp-config <file>` | Flags checked; no full goal yet |
-| Codex | `codex exec` with `-c mcp_servers.*` overrides | A full goal, CLI 0.179 |
-| OpenCode | `opencode run --format json`, config in `OPENCODE_CONFIG_CONTENT` | A two-card goal, v2.5.1 |
+| Claude Code | `claude -p --output-format stream-json --mcp-config <file>` | The live tests, 2.1.352 with Sonnet |
+| Codex | `codex exec --json` with `-c mcp_servers.*` overrides | Whole turns with a scripted model, 0.179; a full goal before `--json` |
+| OpenCode | `opencode run --format json`, config in `OPENCODE_CONFIG_CONTENT` | The live tests, v2.5.1 with a local model |
 | Cursor CLI | `cursor-agent -p --force --plugin-dir <dir>` with a per-turn plugin | Board tool calls, CLI 2026.11.22; not rerun for v0.5.0 |
 
+- One client for all of them over ACP was tried and put aside; `todo/acp.md` says why and when to look again.
 - `probeHealth` only asks for the version, so it spends no usage.
 - `model-discovery.ts` asks each CLI for its models at startup and on **Re-check**, without a prompt. Smith names no model itself: if a CLI does not answer, the user types one.
 - A failed turn carries the last lines the CLI printed (`lastWords` in `adapters/shared.ts`), for the user to read. The scheduler does not interpret them; see section 7.1 of `designs/peer-board.md`.
@@ -112,4 +113,4 @@ Terminals (`pty-manager.ts`) use `node-pty`, which is native and stays out of th
 ## Tests
 
 - `npm test` runs `tests/*.test.ts(x)`. `team.test.ts` runs whole goals with scripted workers over the real MCP endpoint and real Git repositories.
-- `npm run test:validation` runs `tests/validation`, which checks the promises of the README and the design doc, section by section. `live.validation.ts` in it runs real agents, and only when `SMITH_LIVE` is set.
+- `npm run test:validation` runs `tests/validation`, which checks the promises of the README and the design doc, section by section. `cli.validation.ts` in it also runs whole turns of the installed CLIs against `fixtures/fake-model.mjs`, a model provider with a script, so they cost nothing. `live.validation.ts` runs real agents, and only when `SMITH_LIVE` is set.

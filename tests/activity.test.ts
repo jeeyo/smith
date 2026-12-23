@@ -77,10 +77,34 @@ describe('Claude Code', () => {
   });
 });
 
-it('Codex and the Cursor CLI report their steps too', async () => {
-  expect(await run('codex', ['The answer'], { stderr: 'exec\nstream error; retrying 1/5\n' })).toMatchObject({ ok: true, text: 'The answer' });
-  expect(seen).toEqual([{ text: 'exec', problem: false }, { text: 'stream error; retrying 1/5', problem: true }]);
-  seen = [];
+describe('Codex', () => {
+  const item = (type: string, more: object) => ({ type: 'item.started', item: { id: 'i', type, ...more } });
+
+  it('reports its steps and usage, and answers with its last message', async () => {
+    const result = await run('codex', [
+      { type: 'thread.started', thread_id: 't' },
+      item('reasoning', { text: 'hm' }),
+      item('agent_message', { text: 'Looking' }),
+      item('command_execution', { command: "/bin/zsh -lc 'npm test'" }),
+      item('file_change', { changes: [{ path: path.join(dir, 'a.txt'), kind: 'add' }] }),
+      item('mcp_tool_call', { server: 'board', tool: 'card_claim', arguments: { cardId: 'c1' } }),
+      item('todo_list', { items: [] }),
+      item('agent_message', { text: 'Done' }),
+      { type: 'turn.completed', usage: { input_tokens: 40, cached_input_tokens: 16, cache_write_input_tokens: 4, output_tokens: 20, reasoning_output_tokens: 5 } }
+    ]);
+    expect(result).toEqual({ ok: true, text: 'Done', usage: { inputTokens: 20, outputTokens: 20, cachedTokens: 20, reasoningTokens: 5, totalTokens: 60 } });
+    expect(texts()).toEqual(['Thinking', 'Looking', 'Run npm test', 'Edit a.txt', 'Claim c1', 'Done']);
+  });
+
+  it('says that the model does not answer, and fails with what it said', async () => {
+    const result = await run('codex', [{ type: 'error', message: 'Reconnecting... 1/5' }, { type: 'turn.failed', error: { message: 'overloaded' } }], { stderr: 'Reading additional input', code: 1 });
+    expect(seen).toEqual([{ text: 'Reconnecting... 1/5', problem: true }]);
+    expect(result).toEqual({ ok: false, text: expect.any(String), error: 'overloaded' });
+    expect(await run('codex', [], { stderr: 'Error: broken', code: 1 })).toMatchObject({ ok: false, error: 'Error: broken' });
+  });
+});
+
+it('The Cursor CLI reports its steps too', async () => {
   const result = await run('cursor', [
     { type: 'tool_call', subtype: 'started', tool_call: { shellToolCall: { args: { command: 'ls' } } } },
     { type: 'assistant', message: { content: [{ type: 'text', text: 'Fine' }] } },

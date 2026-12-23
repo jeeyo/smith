@@ -79,10 +79,14 @@ describe.skipIf(!harness)('Real agents', () => {
       { verify: ['cat hello.txt'], reviewMode: 'thorough' }
     );
     created.push({ id: session.id, repo });
-    await untilCompleted(board, TIMEOUT - 10_000);
+    // The other worker does the card. In Thorough mode it then waits for a reviewer, or for the user.
+    await until(() => !!board.data.goal.waitingForReview, 'the goal to wait for a reviewer', TIMEOUT / 2);
+    expect(board.data.goal.waitingReason).toContain(`@${harness}-1 is away`);
+    await api('POST', `/sessions/${session.id}/board/reviews/waive`);
+    await untilCompleted(board, TIMEOUT / 2 - 10_000);
     const notices = sessionChat.history(session.id).filter(m => m.sender === 'board').map(m => m.content);
     console.log(notices.join('\n'));
-    expect(notices.some(n => n.includes(`@${harness}-1 cannot work`))).toBe(true);
+    expect(notices.some(n => n.includes(`${model}-does-not-exist failed`))).toBe(true);
   });
 
   it('plan and finish a goal stated in plain words', { timeout: TIMEOUT }, async () => {

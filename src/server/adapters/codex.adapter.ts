@@ -1,5 +1,4 @@
-import { stripVTControlCharacters } from 'node:util';
-import { brief } from './activity.ts';
+import { brief, describeTool, onEvents } from './activity.ts';
 import type { ResolvedServer } from '../catalog.ts';
 import { AgentAdapter, TurnRequest, TurnResult } from './types.ts';
 import { AgentHealthStatus } from '../../shared/types.ts';
@@ -45,6 +44,7 @@ export class CodexAdapter implements AgentAdapter {
     const env: Record<string, string> = { SMITH_BOARD_TOKEN: request.mcp.token };
     const args = [
       'exec',
+      '--json',
       '--skip-git-repo-check',
       '--approve-for-me',
       '-m', request.model,
@@ -54,20 +54,61 @@ export class CodexAdapter implements AgentAdapter {
       ...offOverrides(request, await this.serverKinds(request)),
       request.prompt
     ];
+    let answer = '';
+    let failure = '';
+    let usage: TurnResult['usage'];
     const res = await runCli(this.getBinaryPath(), args, {
       cwd: request.cwd,
       timeoutMs: 0,
       env,
       signal: request.signal,
-      // Codex tells its progress as text on stderr, and only the answer goes to stdout.
-      onLine: (line, stream) => {
-        const text = brief(stripVTControlCharacters(line));
-        // It starts by repeating what it was told.
-        if (stream === 'stderr' && text && !request.prompt.includes(line.trim())) request.onActivity?.({ text, problem: /\b(retrying|reconnecting)\b/i.test(text) });
-      }
+      onLine: onEvents(event => {
+        const { item } = event;
+        if (event.type === 'error') {
+          // It says so each time the model does not answer, and tries again.
+          request.onActivity?.({ text: brief(String(event.message)), problem: true });
+        } else if (event.type === 'turn.failed') {
+          failure = String(event.error?.message || 'Codex reported an error');
+        } else if (event.type === 'turn.completed') {
+          usage = tokenUsage(event.usage);
+        } else if (item?.type === 'agent_message') {
+          answer = String(item.text || '').trim() || answer;
+          request.onActivity?.({ text: brief(answer) });
+        } else {
+          const text = item && describeItem(item, request.cwd);
+          request.onActivity?.(text ? { text } : {});
+        }
+        return false;
+      })
     });
-    return plainResult('Codex', res);
+    return { ...plainResult('Codex', { ...res, stdout: answer || res.stdout, stderr: failure || res.stderr, code: res.code || (failure ? 1 : 0) }), ...(usage ? { usage } : {}) };
   }
+}
+
+/** What an item of the event stream says the agent does; nothing for one that is no step. */
+function describeItem(item: any, cwd: string): string | undefined {
+  switch (item.type) {
+    case 'reasoning': return 'Thinking';
+    // The command comes with the shell that runs it: /bin/zsh -lc 'npm test'.
+    case 'command_execution': return describeTool('shell', { command: String(item.command).replace(/^\S*sh -l?c (['"])([\s\S]*)\1$/, '$2') }, cwd);
+    case 'mcp_tool_call': return describeTool(String(item.tool), item.arguments, cwd);
+    case 'file_change': return describeTool('edit', { path: item.changes?.[0]?.path }, cwd);
+    case 'web_search': return describeTool('search', { query: item.query }, cwd);
+  }
+}
+
+/** Codex counts cached tokens as part of the input. */
+function tokenUsage(u: any): TurnResult['usage'] {
+  if (!u) return undefined;
+  const count = (key: string) => Number(u[key] || 0);
+  const cached = count('cached_input_tokens') + count('cache_write_input_tokens');
+  return {
+    inputTokens: Math.max(0, count('input_tokens') - cached),
+    outputTokens: count('output_tokens'),
+    cachedTokens: cached,
+    reasoningTokens: count('reasoning_output_tokens'),
+    totalTokens: count('input_tokens') + count('output_tokens')
+  };
 }
 
 /**

@@ -46,7 +46,7 @@ function finish(text, isError = false) {
   } else if (harness === 'opencode') {
     console.log(JSON.stringify(isError ? { type: 'error', error: { message: text } } : { type: 'text', part: { type: 'text', text } }));
   } else {
-    console.log(text);
+    console.log(JSON.stringify(isError ? { type: 'turn.failed', error: { message: text } } : { type: 'item.completed', item: { type: 'agent_message', text } }));
   }
   process.exit(isError ? 1 : 0);
 }
