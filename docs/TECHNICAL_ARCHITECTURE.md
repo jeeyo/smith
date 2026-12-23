@@ -63,6 +63,7 @@ Everything is under `~/.smith`, or `SMITH_STORAGE_DIR`. Tests use a temporary fo
 | Cursor CLI | `cursor-agent -p --force --plugin-dir <dir>` with a per-turn plugin | Board tool calls, CLI 2026.11.22; not rerun for v0.5.0 |
 
 - `probeHealth` only asks for the version, so it spends no usage.
+- `model-discovery.ts` asks each CLI for its models at startup and on **Refresh**. Claude Code answers in its opening handshake, without a prompt; Codex keeps them in a cache file. If Claude Code does not answer, Smith offers its aliases (`opus`, `sonnet`, `haiku`, `fable`), so there is no list of versions to maintain.
 - Usage limits and missing logins are recognised by matching text (`adapters/shared.ts`).
 - What a CLI prints becomes `turn:activity` events (`adapters/activity.ts`). The client decides from their age whether a turn looks stuck, and the scheduler ends a turn that stays silent. Adapters set no time limit.
 - Costs are what the CLI reports (`cost-engine.ts`). Smith keeps no price list.

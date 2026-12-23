@@ -97,7 +97,8 @@ systemRouter.get('/system/info', (_req, res) => {
   });
 });
 
-systemRouter.get('/system/models', (req, res) => {
+systemRouter.get('/system/models', async (req, res) => {
+  await modelDiscoveryEngine.settled();
   const agentId = req.query.agentId as string;
   const models = modelDiscoveryEngine.getModels(agentId);
   res.json({ lastRefreshedAt: modelDiscoveryEngine.getLastRefreshedAt(), count: models.length, models });

@@ -12,7 +12,6 @@ export interface DiscoveredModel {
   isDefault?: boolean;
   capabilities?: {
     reasoning?: boolean;
-    contextWindow?: number;
     speed?: 'fast' | 'balanced' | 'deep';
   };
 }

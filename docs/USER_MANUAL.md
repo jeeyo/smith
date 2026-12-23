@@ -11,7 +11,7 @@ A session is a team of workers with its own Git worktree and branch. Create one 
 ![The new-session dialog: name, repository, workers with tiers, and review mode](images/new-session.png)
 
 - **Repository and base branch.** Smith creates the branch `smith/<name>-<id>` and a worktree under `.worktrees/` in the repository. Your own checkout stays as it is until you merge.
-- **Workers.** Each is a CLI and a model. You can add several on the same CLI, but workers on the same CLI and model share one subscription limit.
+- **Workers.** Each is a CLI and a model. The models come from the CLI itself, so update the CLI to get newer ones. You can add several on the same CLI, but workers on the same CLI and model share one subscription limit.
 - **Tier.** How capable the worker's model is, from 1 to 3. It only matters when you mix strong and weak models: a card can require a minimum tier.
 - **MCP servers and skills.** Smith lists what your CLIs have configured. Nothing is picked at first; pick what this session needs and the workers go without the rest. Your CLI configuration is not changed.
 - **Review mode.** See section 6.

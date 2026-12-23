@@ -10,7 +10,7 @@ describe('ModelDiscoveryEngine (Dynamic Model Probing)', () => {
 
     const claudeModels = engine.getModels('claude');
     expect(claudeModels.length).toBeGreaterThan(0);
-    expect(claudeModels.some(m => m.id.includes('claude-3-7'))).toBe(true);
+    expect(claudeModels.filter(m => m.isDefault)).toHaveLength(1);
 
     const codexModels = engine.getModels('codex');
     expect(codexModels.length).toBeGreaterThan(0);

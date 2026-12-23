@@ -25,6 +25,37 @@ export class ClaudeAdapter implements AgentAdapter {
   }
 
   /**
+   * The models Claude Code offers for this account, from the handshake that opens a session.
+   * No prompt is sent, so it costs nothing. Empty if the CLI cannot tell.
+   */
+  async listModels(): Promise<Array<{ id: string; name: string; isDefault: boolean }>> {
+    const res = await runCli(
+      this.getBinaryPath(),
+      ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config', '--settings', JSON.stringify({ disableAllHooks: true })],
+      { cwd: os.tmpdir(), timeoutMs: 15_000, input: `${JSON.stringify({ type: 'control_request', request_id: 'models', request: { subtype: 'initialize' } })}\n` }
+    );
+    for (const line of res.stdout.split('\n')) {
+      try {
+        const event = JSON.parse(line);
+        const models = event.type === 'control_response' && event.response?.response?.models;
+        if (!Array.isArray(models)) continue;
+        // "default" repeats one of the others.
+        const usual = models.find((m: any) => m.value === 'default')?.resolvedModel;
+        const named = models.filter((m: any) => typeof m.value === 'string' && m.value && m.value !== 'default');
+        const first = named.find((m: any) => usual && m.resolvedModel === usual);
+        return named.map((m: any) => {
+          // The description starts with the version: "Opus 5.5 · For complex work".
+          const version = String(m.description || '').split(' · ')[0];
+          return { id: m.value, name: `Claude ${/\d/.test(version) ? version : m.displayName || m.value} (${m.value})`, isDefault: m === first };
+        });
+      } catch {
+        // Not an event.
+      }
+    }
+    return [];
+  }
+
+  /**
    * `claude -p` with the board attached through --mcp-config. The prompt goes in on stdin:
    * --mcp-config takes several values, so a positional prompt after it would be read as one.
    */

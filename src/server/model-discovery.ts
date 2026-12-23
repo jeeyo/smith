@@ -4,16 +4,29 @@ import { config } from './config.ts';
 import { AgentId, DiscoveredModel } from '../shared/types.ts';
 import { runCli } from './process-utils.ts';
 import { getAgentAdapter } from './adapters/index.ts';
+import { ClaudeAdapter } from './adapters/claude.adapter.ts';
 
 export class ModelDiscoveryEngine {
   private discoveredModels: Map<string, DiscoveredModel> = new Map();
   private lastRefreshedAt: number = 0;
+  private refreshing: Promise<DiscoveredModel[]> | null = null;
 
   constructor() {
     this.refreshModels();
   }
 
-  async refreshModels(): Promise<DiscoveredModel[]> {
+  /** Asks the CLIs again. Callers during a refresh share it. */
+  refreshModels(): Promise<DiscoveredModel[]> {
+    this.refreshing ??= this.discover().finally(() => { this.refreshing = null; });
+    return this.refreshing;
+  }
+
+  /** Resolves once no refresh is running, so that a client never sees a half-filled list. */
+  async settled(): Promise<void> {
+    await this.refreshing;
+  }
+
+  private async discover(): Promise<DiscoveredModel[]> {
     this.discoveredModels.clear();
 
     await Promise.allSettled([
@@ -72,57 +85,14 @@ export class ModelDiscoveryEngine {
   }
 
   private async discoverClaudeModels() {
-    // 1. Probe local Claude Code configuration (~/.claude.json) for installed cache & options
-    const claudeJsonPath = path.join(config.homeDir, '.claude.json');
-    if (fs.existsSync(claudeJsonPath)) {
-      try {
-        const raw = fs.readFileSync(claudeJsonPath, 'utf-8');
-        const data = JSON.parse(raw);
-        if (Array.isArray(data.additionalModelOptionsCache)) {
-          for (const opt of data.additionalModelOptionsCache) {
-            if (opt.value) {
-              this.discoveredModels.set(`claude:${opt.value}`, {
-                id: opt.value,
-                name: opt.label ? `Claude ${opt.label} (${opt.value})` : opt.value,
-                agentId: 'claude',
-                provider: 'Anthropic',
-                source: 'cache',
-                capabilities: { reasoning: true, contextWindow: 1_000_000, speed: 'deep' }
-              });
-            }
-          }
-        }
-      } catch {}
+    const adapter = new ClaudeAdapter();
+    let models = adapter.isInstalled() ? await adapter.listModels() : [];
+    if (!models.length) {
+      // Claude Code's own names for the latest of each line, which do not go out of date.
+      models = ['opus', 'sonnet', 'haiku', 'fable'].map(id => ({ id, name: `Claude ${id[0].toUpperCase()}${id.slice(1)} (latest)`, isDefault: id === 'opus' }));
     }
-
-    // 2. Active Claude Code models & CLI aliases discovered from installed CLI
-    const liveClaudeModels = [
-      { id: 'claude-opus-5-5', name: 'Claude Opus 5.5 (Flagship · Deep Reasoning)', isDefault: true, speed: 'deep' as const, context: 500_000 },
-      { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5 (High Speed & Coding)', isDefault: false, speed: 'fast' as const, context: 500_000 },
-      { id: 'claude-sonnet-5[1m]', name: 'Claude Sonnet 5 (1M Context)', isDefault: false, speed: 'balanced' as const, context: 1_000_000 },
-      { id: 'claude-fable-5-1[1m]', name: 'Claude Fable 5.1 (Agentic Reasoning · 1M Context)', isDefault: false, speed: 'deep' as const, context: 1_000_000 },
-      { id: 'sonnet', name: 'Claude Sonnet (CLI Alias · Latest)', isDefault: false, speed: 'fast' as const },
-      { id: 'opus', name: 'Claude Opus (CLI Alias · Latest)', isDefault: false, speed: 'deep' as const },
-      { id: 'fable', name: 'Claude Fable (CLI Alias · Latest)', isDefault: false, speed: 'deep' as const },
-      { id: 'claude-3-7-sonnet', name: 'Claude 3.7 Sonnet (Legacy)', isDefault: false, speed: 'balanced' as const }
-    ];
-
-    for (const m of liveClaudeModels) {
-      if (!this.discoveredModels.has(`claude:${m.id}`)) {
-        this.discoveredModels.set(`claude:${m.id}`, {
-          id: m.id,
-          name: m.name,
-          agentId: 'claude',
-          provider: 'Anthropic',
-          source: 'cli-probe',
-          isDefault: m.isDefault,
-          capabilities: {
-            reasoning: m.id.includes('opus') || m.id.includes('fable') || m.id.includes('3-7'),
-            contextWindow: m.context || 500_000,
-            speed: m.speed
-          }
-        });
-      }
+    for (const m of models) {
+      this.discoveredModels.set(`claude:${m.id}`, { ...m, agentId: 'claude', provider: 'Anthropic', source: 'cli-probe' });
     }
   }
 

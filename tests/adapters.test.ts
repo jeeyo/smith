@@ -10,6 +10,7 @@ import { config } from '../src/server/config.ts';
 import { runCli } from '../src/server/process-utils.ts';
 import { OpencodeAdapter } from '../src/server/adapters/opencode.adapter.ts';
 import { ClaudeAdapter } from '../src/server/adapters/claude.adapter.ts';
+import { ModelDiscoveryEngine } from '../src/server/model-discovery.ts';
 import { CodexAdapter } from '../src/server/adapters/codex.adapter.ts';
 import { CursorAdapter, parseResult } from '../src/server/adapters/cursor.adapter.ts';
 
@@ -142,6 +143,52 @@ else console.log(JSON.stringify({ args: process.argv.slice(2), config: JSON.pars
       config.agentBinaries.opencode = previous;
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('Claude Code models', () => {
+  async function listWith(script: string) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'smith-claude-models-'));
+    const binary = path.join(dir, 'claude');
+    fs.writeFileSync(binary, `#!${process.execPath}\n${script}`, { mode: 0o700 });
+    const previous = config.agentBinaries.claude;
+    config.agentBinaries.claude = binary;
+    try {
+      const asked = await new ClaudeAdapter().listModels();
+      const engine = new ModelDiscoveryEngine();
+      await engine.settled();
+      return { asked, offered: engine.getModels('claude') };
+    } finally {
+      config.agentBinaries.claude = previous;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('come from the CLI, with the default marked and without sending a prompt', async () => {
+    const { asked, offered } = await listWith(`
+let input = '';
+process.stdin.on('data', d => input += d).on('end', () => {
+  const lines = input.trim().split('\\n').map(l => JSON.parse(l));
+  if (lines.length !== 1 || lines[0].request.subtype !== 'initialize') process.exit(1);
+  console.log('a line that is not JSON');
+  console.log(JSON.stringify({ type: 'control_response', response: { response: { models: [
+    { value: 'default', resolvedModel: 'claude-sonnet-9', displayName: 'Default', description: 'Use the default model' },
+    { value: 'opus', resolvedModel: 'claude-opus-9', displayName: 'Opus', description: 'Opus 9 · For complex work' },
+    { value: 'sonnet', resolvedModel: 'claude-sonnet-9', displayName: 'Sonnet', description: 'Best for simple tasks' }
+  ] } } }));
+});`);
+    expect(asked).toEqual([
+      { id: 'opus', name: 'Claude Opus 9 (opus)', isDefault: false },
+      { id: 'sonnet', name: 'Claude Sonnet (sonnet)', isDefault: true }
+    ]);
+    expect(offered.map(m => m.id)).toEqual(['opus', 'sonnet']);
+  });
+
+  it('fall back to the aliases when the CLI cannot tell', async () => {
+    const { asked, offered } = await listWith('process.exit(1);');
+    expect(asked).toEqual([]);
+    expect(offered.map(m => m.id)).toEqual(['opus', 'sonnet', 'haiku', 'fable']);
+    expect(offered.filter(m => m.isDefault).map(m => m.id)).toEqual(['opus']);
   });
 });
 
