@@ -103,10 +103,10 @@ Terminals (`pty-manager.ts`) use `node-pty`, which is native and stays out of th
 
 ## Look and feel
 
-- Pure black, neutral greys (`ink`), and six colours with one meaning each: `mint` done, `sky` in progress, `peach` review, `butter` waiting for the user, `rose` failure, `lav` primary actions.
+- The palette is "Aurora": green on near-black (`ink`), and six colours with one meaning each: `jade` primary actions, `moss` done, `sky` in progress, `plum` review, `butter` waiting for the user, `rose` failure.
 - Hairlines separate surfaces, not shadows. Corners are at most 4 px.
 - The chat measures its own width: the `wide:` and `roomy:` classes follow that, not the window.
-- The logo is a pixel grid in `src/shared/logo.ts`. `npm run icons` makes every icon from it.
+- The logo is a pixel grid in `src/shared/logo.ts`. `npm run icons` makes every icon from it. App icons are full squares, because macOS frames an icon that brings its own corners.
 
 ## Tests
 

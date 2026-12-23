@@ -136,9 +136,9 @@ export function useTerminals(onEnded: () => void) {
 const baseName = (p: string) => p.split(/[\\/]/).filter(Boolean).at(-1) || p;
 
 const THEME = {
-  background: '#000000', foreground: '#E8E8E8', cursor: '#BBACF2', cursorAccent: '#000000', selectionBackground: '#48377F',
-  black: '#1C1C1C', red: '#EA6381', green: '#3FB57C', yellow: '#E0B92F', blue: '#4C9FE0', magenta: '#8F78E0', cyan: '#4FC1C9', white: '#D0D0D0',
-  brightBlack: '#8A8A8A', brightRed: '#F59DB1', brightGreen: '#7AD9A9', brightYellow: '#EFD372', brightBlue: '#8CC5F1', brightMagenta: '#BBACF2', brightCyan: '#8BDDE3', brightWhite: '#FAFAFA'
+  background: '#0C1A1C', foreground: '#DAE6E1', cursor: '#45D69B', cursorAccent: '#0C1A1C', selectionBackground: '#036946',
+  black: '#223031', red: '#F66881', green: '#5BB74C', yellow: '#D7A623', blue: '#49A8E4', magenta: '#C78BFF', cyan: '#4FC1C9', white: '#C6D2CE',
+  brightBlack: '#929F9D', brightRed: '#FEA6B0', brightGreen: '#97D68D', brightYellow: '#F0CE83', brightBlue: '#8ECBF6', brightMagenta: '#D6AEFF', brightCyan: '#8BDDE3', brightWhite: '#FAFAFA'
 };
 
 /** One shell. It stays mounted while another tab or none is shown, and so keeps its screen. */
@@ -285,7 +285,7 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({ state, onNew, onSe
           const by = { ArrowUp: 1, ArrowLeft: 1, ArrowDown: -1, ArrowRight: -1 }[e.key];
           if (by) { e.preventDefault(); state.resize(layout.size[position] + by * 24); }
         }}
-        className={`absolute z-10 touch-none hover:bg-lav-300 active:bg-lav-400 transition-colors ${
+        className={`absolute z-10 touch-none hover:bg-jade-300 active:bg-jade-400 transition-colors ${
           atRight ? 'hidden md:block -left-[3px] inset-y-0 w-[5px] cursor-col-resize' : '-top-[3px] inset-x-0 h-[5px] cursor-row-resize'
         }`}
       />
@@ -295,7 +295,7 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({ state, onNew, onSe
             const on = t.ptyId === activeId;
             const name = `${baseName(t.command)} · ${baseName(t.cwd)}`;
             return (
-              <div key={t.ptyId} title={t.cwd} className={`group flex items-center gap-1 pl-2 pr-1 border-b-2 text-[11.5px] whitespace-nowrap ${on ? 'border-lav-400 text-ink-900' : 'border-transparent text-ink-500 hover:text-ink-800'}`}>
+              <div key={t.ptyId} title={t.cwd} className={`group flex items-center gap-1 pl-2 pr-1 border-b-2 text-[11.5px] whitespace-nowrap ${on ? 'border-jade-400 text-ink-900' : 'border-transparent text-ink-500 hover:text-ink-800'}`}>
                 <button role="tab" aria-selected={on} onClick={() => state.select(t.ptyId)} className="flex items-center gap-1.5 max-w-[160px]">
                   <TerminalIcon className="w-3 h-3 flex-shrink-0" />
                   <span className="truncate">{name}</span>
@@ -309,7 +309,7 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({ state, onNew, onSe
         </div>
         <div className="flex items-center flex-shrink-0">
           {onSend && state.hasSelection && (
-            <button onClick={onSend} className="flex items-center gap-1 mr-1 px-2 py-1 rounded bg-lav-200 hover:bg-lav-300 text-lav-700 text-[11px] whitespace-nowrap">
+            <button onClick={onSend} className="flex items-center gap-1 mr-1 px-2 py-1 rounded bg-jade-400 hover:bg-jade-500 text-ink-25 text-[11px] whitespace-nowrap">
               <MessageSquarePlus className="w-3 h-3" /> Send to team
             </button>
           )}

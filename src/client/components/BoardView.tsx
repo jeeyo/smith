@@ -104,13 +104,13 @@ const HIDDEN_ACTIONS = new Set(['planner_spoke', 'planning_continued', 'plan_ann
 
 /** Each column and state gets one pastel, used for its dot and its pills. */
 const COLUMN_TONE: Record<string, { dot: string; pill: string }> = {
-  ready: { dot: 'bg-lav-400', pill: 'bg-lav-100 text-lav-700' },
+  ready: { dot: 'bg-jade-400', pill: 'bg-jade-100 text-jade-700' },
   progress: { dot: 'bg-sky-400', pill: 'bg-sky-100 text-sky-700' },
-  review: { dot: 'bg-peach-400', pill: 'bg-peach-100 text-peach-700' },
-  done: { dot: 'bg-mint-400', pill: 'bg-mint-100 text-mint-700' }
+  review: { dot: 'bg-plum-400', pill: 'bg-plum-100 text-plum-700' },
+  done: { dot: 'bg-moss-400', pill: 'bg-moss-100 text-moss-700' }
 };
 
-const PEER_TINTS = ['bg-sky-100 text-sky-700', 'bg-peach-100 text-peach-700', 'bg-mint-100 text-mint-700', 'bg-lav-100 text-lav-700', 'bg-butter-100 text-butter-700', 'bg-rose-100 text-rose-700'];
+const PEER_TINTS = ['bg-sky-100 text-sky-700', 'bg-plum-100 text-plum-700', 'bg-moss-100 text-moss-700', 'bg-jade-100 text-jade-700', 'bg-butter-100 text-butter-700', 'bg-rose-100 text-rose-700'];
 export function peerTint(id: string): string {
   let h = 0;
   for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
@@ -221,7 +221,7 @@ export const CardDetail: React.FC<{
           <ul className="space-y-1">
             {card.acceptance.map((a, i) => (
               <li key={i} className="flex items-start gap-2 text-ink-700">
-                <CheckCircle2 className={`w-3.5 h-3.5 mt-px flex-shrink-0 ${card.state === 'done' ? 'text-mint-500' : 'text-ink-400'}`} />
+                <CheckCircle2 className={`w-3.5 h-3.5 mt-px flex-shrink-0 ${card.state === 'done' ? 'text-moss-500' : 'text-ink-400'}`} />
                 {a}
               </li>
             ))}
@@ -284,7 +284,7 @@ export const CardDetail: React.FC<{
                 <div
                   key={note.id}
                   className={`px-3.5 py-2.5 rounded-xl ${
-                    note.kind === 'question' ? 'bg-butter-50 ring-1 ring-butter-200' : note.author === 'user' ? 'bg-lav-50' : 'bg-ink-0 shadow-soft'
+                    note.kind === 'question' ? 'bg-butter-50 ring-1 ring-butter-200' : note.author === 'user' ? 'bg-jade-50' : 'bg-ink-0 shadow-soft'
                   }`}
                 >
                   <div className="flex items-center gap-1.5 text-[10.5px] text-ink-400 mb-1">
@@ -294,7 +294,7 @@ export const CardDetail: React.FC<{
                       <span className={`px-1.5 rounded font-medium ${peerTint(note.author)}`}>@{note.author}</span>
                     )}
                     <span>{note.kind}</span>
-                    {note.proposal && <span className="px-1.5 rounded bg-lav-100 text-lav-700">{note.proposal.status}</span>}
+                    {note.proposal && <span className="px-1.5 rounded bg-jade-100 text-jade-700">{note.proposal.status}</span>}
                     <span className="ml-auto">{timeAgo(note.at)}</span>
                   </div>
                   <div className="text-ink-700">
@@ -331,7 +331,7 @@ export const CardDetail: React.FC<{
               onClick={submit}
               disabled={!answer.trim() || sending}
               title="Send answer"
-              className="p-2 rounded-lg bg-lav-200 hover:bg-lav-300 text-lav-700 disabled:opacity-40 transition-colors"
+              className="p-2 rounded-lg bg-jade-400 hover:bg-jade-500 text-ink-25 disabled:opacity-40 transition-colors"
             >
               <Send className="w-3.5 h-3.5" />
             </button>
@@ -382,7 +382,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ board, log, runningTurns, 
     goal.status === 'idle' ? 'No goal yet' : goal.status === 'completed' ? 'Completed' : goal.status === 'paused' ? 'Paused' : goal.waitingReason ? 'Waiting' : 'Working';
   const statusTone =
     goal.status === 'completed'
-      ? 'bg-mint-100 text-mint-700'
+      ? 'bg-moss-100 text-moss-700'
       : goal.status === 'paused' || goal.waitingReason
       ? 'bg-butter-100 text-butter-700'
       : goal.status === 'running'
@@ -421,7 +421,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ board, log, runningTurns, 
               </button>
             )}
             {goal.status === 'paused' && (
-              <button onClick={onResume} title="Resume the goal" className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-lav-200 text-lav-700 text-[11px] font-medium hover:bg-lav-300">
+              <button onClick={onResume} title="Resume the goal" className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-jade-400 text-ink-25 text-[11px] font-medium hover:bg-jade-500">
                 <PlayCircle className="w-3.5 h-3.5" /> Resume
               </button>
             )}
@@ -454,7 +454,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ board, log, runningTurns, 
               key={id}
               onClick={() => setTab(id)}
               className={`flex items-center gap-1.5 pb-2 -mb-px border-b-2 transition-colors ${
-                tab === id ? 'border-lav-400 text-ink-900 font-medium' : 'border-transparent text-ink-400 hover:text-ink-700'
+                tab === id ? 'border-jade-400 text-ink-900 font-medium' : 'border-transparent text-ink-400 hover:text-ink-700'
               }`}
             >
               {icon} {label}
@@ -514,7 +514,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ board, log, runningTurns, 
           <div className="relative border-l border-ink-200 ml-1.5 space-y-3 pt-1">
             {changes.map(entry => (
               <div key={entry.version} className="relative pl-5">
-                <span className={`absolute -left-[4.5px] top-1.5 w-2 h-2 rounded-full ${entry.reason ? 'bg-lav-400' : 'bg-ink-300'}`} />
+                <span className={`absolute -left-[4.5px] top-1.5 w-2 h-2 rounded-full ${entry.reason ? 'bg-jade-400' : 'bg-ink-300'}`} />
                 <div className="leading-relaxed">
                   {entry.actor === 'board' || entry.actor === 'user' || entry.actor === 'spec' ? (
                     <span className="font-medium text-ink-600">{entry.actor}</span>
@@ -523,7 +523,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ board, log, runningTurns, 
                   )}{' '}
                   <span className="text-ink-700">{ACTION_TEXT[entry.action] || entry.action.replace(/_/g, ' ')}</span>
                   {entry.cardId && (
-                    <button onClick={() => setOpenCardId(entry.cardId!)} className="ml-1 font-mono text-lav-600 hover:text-lav-700 hover:underline">
+                    <button onClick={() => setOpenCardId(entry.cardId!)} className="ml-1 font-mono text-jade-600 hover:text-jade-700 hover:underline">
                       {entry.cardId}
                     </button>
                   )}
@@ -546,7 +546,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ board, log, runningTurns, 
                 {!turn.endedAt ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-500" />
                 ) : turn.outcome === 'ok' ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 text-mint-500" />
+                  <CheckCircle2 className="w-3.5 h-3.5 text-moss-500" />
                 ) : (
                   <Ban className="w-3.5 h-3.5 text-rose-500" />
                 )}
@@ -560,7 +560,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ board, log, runningTurns, 
               {!turn.endedAt && <div className="mt-1.5"><TurnStatus turn={turn} /></div>}
               {turn.summary && <div className="mt-1.5"><MarkdownContent content={turn.summary} /></div>}
               {onViewTurn && !!turn.changes?.length && (
-                <button onClick={() => onViewTurn(turn.id)} className="mt-1.5 px-2 py-1 rounded-lg bg-lav-50 hover:bg-lav-100 text-lav-700 text-[11px]">View changes</button>
+                <button onClick={() => onViewTurn(turn.id)} className="mt-1.5 px-2 py-1 rounded-lg bg-jade-50 hover:bg-jade-100 text-jade-700 text-[11px]">View changes</button>
               )}
             </div>
           ))}

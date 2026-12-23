@@ -157,7 +157,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved, no
 
         <div className="flex items-center gap-2">
           {saveSuccess && (
-            <span className="flex items-center gap-1 text-xs text-mint-600 font-medium px-2 py-1 rounded bg-mint-50 border border-mint-200 animate-fade-in">
+            <span className="flex items-center gap-1 text-xs text-moss-600 font-medium px-2 py-1 rounded bg-moss-50 border border-moss-200 animate-fade-in">
               <Check className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Saved</span>
             </span>
@@ -173,7 +173,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved, no
           <button
             onClick={handleSave}
             disabled={isSaving}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-lav-200 hover:bg-lav-300 text-lav-700 text-xs font-medium shadow-sm transition-colors disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-jade-400 hover:bg-jade-500 text-ink-25 text-xs font-medium shadow-sm transition-colors disabled:opacity-50"
           >
             {isSaving ? (
               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -197,7 +197,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved, no
                 : 'text-ink-600 hover:text-ink-800 hover:bg-ink-100/70'
             }`}
           >
-            <Cpu className="w-4 h-4 text-mint-600" />
+            <Cpu className="w-4 h-4 text-moss-600" />
             <span>Agent Binaries</span>
           </button>
 
@@ -221,7 +221,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved, no
             <div className="space-y-6">
               <div>
                 <h2 className="text-sm font-semibold text-ink-900 flex items-center gap-2">
-                  <Cpu className="w-4 h-4 text-mint-600" />
+                  <Cpu className="w-4 h-4 text-moss-600" />
                   <span>Agent CLIs</span>
                 </h2>
                 <p className="text-xs text-ink-600 mt-1">
@@ -258,7 +258,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved, no
                     value={agentBinaries.claude || ''}
                     onChange={e => setAgentBinaries({ ...agentBinaries, claude: e.target.value })}
                     placeholder="claude or ~/.claude/local/claude"
-                    className="flex-1 bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-lav-300"
+                    className="flex-1 bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-jade-300"
                   />
                   <button
                     onClick={() => probeBinary('claude', agentBinaries.claude)}
@@ -277,7 +277,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved, no
                 {probeStatuses['claude'] && !probeStatuses['claude'].checking && (
                   <div className="flex items-center gap-1.5 text-xs">
                     {probeStatuses['claude'].exists ? (
-                      <span className="flex items-center gap-1 text-mint-600">
+                      <span className="flex items-center gap-1 text-moss-600">
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>Executable Verified: {probeStatuses['claude'].resolvedPath}</span>
                       </span>
@@ -320,7 +320,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved, no
                     value={agentBinaries.codex || ''}
                     onChange={e => setAgentBinaries({ ...agentBinaries, codex: e.target.value })}
                     placeholder="codex or /opt/homebrew/bin/codex"
-                    className="flex-1 bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-lav-300"
+                    className="flex-1 bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-jade-300"
                   />
                   <button
                     onClick={() => probeBinary('codex', agentBinaries.codex)}
@@ -339,7 +339,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved, no
                 {probeStatuses['codex'] && !probeStatuses['codex'].checking && (
                   <div className="flex items-center gap-1.5 text-xs">
                     {probeStatuses['codex'].exists ? (
-                      <span className="flex items-center gap-1 text-mint-600">
+                      <span className="flex items-center gap-1 text-moss-600">
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>Executable Verified: {probeStatuses['codex'].resolvedPath}</span>
                       </span>
@@ -382,7 +382,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved, no
                     value={agentBinaries.opencode || ''}
                     onChange={e => setAgentBinaries({ ...agentBinaries, opencode: e.target.value })}
                     placeholder="opencode or ~/.opencode/bin/opencode"
-                    className="flex-1 bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-lav-300"
+                    className="flex-1 bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-jade-300"
                   />
                   <button
                     onClick={() => probeBinary('opencode', agentBinaries.opencode)}
@@ -401,7 +401,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved, no
                 {probeStatuses['opencode'] && !probeStatuses['opencode'].checking && (
                   <div className="flex items-center gap-1.5 text-xs">
                     {probeStatuses['opencode'].exists ? (
-                      <span className="flex items-center gap-1 text-mint-600">
+                      <span className="flex items-center gap-1 text-moss-600">
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>Executable Verified: {probeStatuses['opencode'].resolvedPath}</span>
                       </span>
@@ -444,7 +444,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved, no
                     value={agentBinaries.cursor || ''}
                     onChange={e => setAgentBinaries({ ...agentBinaries, cursor: e.target.value })}
                     placeholder="cursor-agent or ~/.local/bin/cursor-agent"
-                    className="flex-1 bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-lav-300"
+                    className="flex-1 bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-jade-300"
                   />
                   <button
                     onClick={() => probeBinary('cursor', agentBinaries.cursor)}
@@ -463,7 +463,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved, no
                 {probeStatuses['cursor'] && !probeStatuses['cursor'].checking && (
                   <div className="flex items-center gap-1.5 text-xs">
                     {probeStatuses['cursor'].exists ? (
-                      <span className="flex items-center gap-1 text-mint-600">
+                      <span className="flex items-center gap-1 text-moss-600">
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>Executable Verified: {probeStatuses['cursor'].resolvedPath}</span>
                       </span>
@@ -515,7 +515,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved, no
                   </p>
                 </div>
                 {(notifications === 'on' || notifications === 'off') && (
-                  <button role="switch" aria-checked={notifications === 'on'} aria-label="Notifications" onClick={onToggleNotifications} className={`px-3 py-1.5 rounded text-xs font-medium ${notifications === 'on' ? 'bg-lav-200 text-lav-700' : 'bg-ink-100 text-ink-700'}`}>
+                  <button role="switch" aria-checked={notifications === 'on'} aria-label="Notifications" onClick={onToggleNotifications} className={`px-3 py-1.5 rounded text-xs font-medium ${notifications === 'on' ? 'bg-jade-200 text-jade-700' : 'bg-ink-100 text-ink-700'}`}>
                     {notifications === 'on' ? 'On' : 'Off'}
                   </button>
                 )}
@@ -533,7 +533,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved, no
                       value={app.gitPath}
                       onChange={e => setApp({ ...app, gitPath: e.target.value })}
                       placeholder="git or /usr/bin/git"
-                      className="flex-1 bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-lav-300"
+                      className="flex-1 bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-jade-300"
                     />
                     <button
                       onClick={() => probeBinary('git', app.gitPath)}
@@ -551,7 +551,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved, no
                   {probeStatuses['git'] && !probeStatuses['git'].checking && (
                     <div className="mt-1 text-xs">
                       {probeStatuses['git'].exists ? (
-                        <span className="text-mint-600 flex items-center gap-1">
+                        <span className="text-moss-600 flex items-center gap-1">
                           <CheckCircle2 className="w-3.5 h-3.5" /> Verified: {probeStatuses['git'].resolvedPath}
                         </span>
                       ) : (
@@ -575,7 +575,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved, no
                       value={app.defaultRepoPath}
                       onChange={e => setApp({ ...app, defaultRepoPath: e.target.value })}
                       placeholder="/Users/you/code"
-                      className="w-full bg-ink-50 rounded-xl pl-8 pr-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-lav-300"
+                      className="w-full bg-ink-50 rounded-xl pl-8 pr-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-jade-300"
                     />
                   </div>
                   <span className="text-[10px] text-ink-500 mt-1 block">
@@ -593,7 +593,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved, no
                       type="number"
                       value={app.port}
                       onChange={e => setApp({ ...app, port: Number(e.target.value) })}
-                      className="w-full bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-lav-300"
+                      className="w-full bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-jade-300"
                     />
                   </div>
                 </div>

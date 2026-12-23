@@ -1,6 +1,6 @@
 /**
  * Writes the logo files from src/shared/logo.ts: public/logo.svg, public/icon.png (1024 px,
- * the source for `tauri icon`) and docs/images/logo.png. PNGs are encoded here directly, so
+ * a full square, the source for `tauri icon`) and docs/images/logo.png. PNGs are encoded here directly, so
  * no browser or image library is needed.
  *
  *   npm run icons
@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { LOGO_PALETTE, LOGO_PIXELS, LOGO_SIZE, logoSvg } from '../src/shared/logo.ts';
+import { LOGO_PALETTE, LOGO_PIXELS, LOGO_RADIUS, LOGO_SIZE, logoSvg } from '../src/shared/logo.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -39,8 +39,15 @@ function hexToRgba(hex: string): [number, number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 255];
 }
 
+/** How much of a pixel lies inside the rounded corners, from 0 to 1. */
+function coverage(x: number, y: number, size: number): number {
+  const radius = (LOGO_RADIUS / LOGO_SIZE) * size;
+  const past = (v: number) => Math.max(radius - v, v - (size - radius), 0);
+  return Math.min(1, Math.max(0, radius + 0.5 - Math.hypot(past(x + 0.5), past(y + 0.5))));
+}
+
 /** Scales the pixel grid up with nearest-neighbour sampling and encodes an RGBA PNG. */
-function logoPng(size: number): Buffer {
+function logoPng(size: number, rounded: boolean): Buffer {
   const scale = size / LOGO_SIZE;
   const raw = Buffer.alloc(size * (size * 4 + 1));
   for (let y = 0; y < size; y++) {
@@ -50,7 +57,7 @@ function logoPng(size: number): Buffer {
     for (let x = 0; x < size; x++) {
       const color = LOGO_PALETTE[row[Math.floor(x / scale)]];
       const [r, g, b, a] = color ? hexToRgba(color) : [0, 0, 0, 0];
-      raw.set([r, g, b, a], rowStart + 1 + x * 4);
+      raw.set([r, g, b, rounded ? Math.round(a * coverage(x, y, size)) : a], rowStart + 1 + x * 4);
     }
   }
   const header = Buffer.alloc(13);
@@ -74,5 +81,5 @@ function write(rel: string, data: string | Buffer) {
 }
 
 write('public/logo.svg', logoSvg(256));
-write('public/icon.png', logoPng(1024));
-write('docs/images/logo.png', logoPng(240));
+write('public/icon.png', logoPng(1024, false));
+write('docs/images/logo.png', logoPng(256, true));

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { CustomMCPServer } from '../../shared/types.ts';
 
-const field = 'w-full px-2.5 py-2 rounded-lg bg-ink-50 border border-ink-200 text-xs focus:outline-lav-300';
+const field = 'w-full px-2.5 py-2 rounded-lg bg-ink-50 border border-ink-200 text-xs focus:outline-jade-300';
 async function post(url: string, body: unknown) {
   const response = await fetch(`/api/v1${url}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const result = await response.json(); if (!response.ok) throw new Error(result.error || 'Request failed.'); return result;
@@ -16,7 +16,7 @@ export const SkillImport: React.FC<{ sessionId: string; onChanged: () => Promise
   }}>
     <label className="block font-medium">Install a third-party skill<input aria-label="Skill URL or local path" value={source} onChange={e => setSource(e.target.value)} placeholder="https://github.com/owner/repo/tree/main/skills/name or /path/to/skill" className={`${field} mt-2`} required/></label>
     <p className="text-[11px] text-ink-500">Choose a SKILL.md file, skill folder or repository URL. Scripts, references and assets are included. Installs and enables immediately.</p>
-    <button disabled={busy || !source.trim()} className="px-3 py-1.5 bg-lav-100 text-lav-700 rounded-lg disabled:opacity-50">{busy ? 'Installing…' : 'Install skill'}</button>
+    <button disabled={busy || !source.trim()} className="px-3 py-1.5 bg-jade-100 text-jade-700 rounded-lg disabled:opacity-50">{busy ? 'Installing…' : 'Install skill'}</button>
     {message && <p role="status" className="break-words">{message}</p>}
   </form>;
 };
@@ -27,7 +27,7 @@ export const MCPImport: React.FC<{ onChanged: () => Promise<void> }> = ({ onChan
   useEffect(() => { fetch('/api/v1/mcp/oauth/config').then(r => r.json()).then(data => setRedirectUrl(data.redirectUrl || '')).catch(() => {}); }, []);
   const [busy, setBusy] = useState(false); const [message, setMessage] = useState('');
   return <div className="p-3 bg-ink-0 rounded-xl">
-    <button type="button" onClick={() => setOpen(!open)} className="text-lav-700 font-medium">{open ? 'Close server form' : '+ Add third-party MCP server'}</button>
+    <button type="button" onClick={() => setOpen(!open)} className="text-jade-700 font-medium">{open ? 'Close server form' : '+ Add third-party MCP server'}</button>
     {open && <form className="mt-3 space-y-2" onSubmit={async event => {
       event.preventDefault(); const data = new FormData(event.currentTarget); setBusy(true); setMessage('');
       try {
@@ -50,7 +50,7 @@ export const MCPImport: React.FC<{ onChanged: () => Promise<void> }> = ({ onChan
         <label className="block">Environment (JSON, optional)<textarea name="env" aria-label="MCP environment" placeholder={'{"API_KEY":"…"}'} className={field}/></label>
       </>}
       <p className="text-[11px] text-ink-500">Credentials stay on this machine and are masked in API responses.</p>
-      <button disabled={busy} className="px-3 py-1.5 bg-lav-100 text-lav-700 rounded-lg disabled:opacity-50">{busy ? 'Adding…' : 'Add server'}</button>
+      <button disabled={busy} className="px-3 py-1.5 bg-jade-100 text-jade-700 rounded-lg disabled:opacity-50">{busy ? 'Adding…' : 'Add server'}</button>
     </form>}
     {message && <p role="status" className="mt-2 break-words">{message}</p>}
   </div>;
@@ -76,10 +76,10 @@ export const MCPConnection: React.FC<{ server: CustomMCPServer; sessionId: strin
   return <div className="mt-2 space-y-2 text-[11px]">
     <div className="text-ink-400 break-all">{server.transport === 'http' ? server.url : server.command}</div>
     <div className="flex gap-2 items-center flex-wrap">
-      {server.auth === 'oauth' && <><span>OAuth: {status || 'checking'}</span><button type="button" disabled={busy} onClick={() => action(status === 'connected' ? 'disconnect' : 'connect')} className="text-lav-700 underline">{status === 'connected' ? 'Disconnect' : 'Connect OAuth'}</button></>}
-      <button type="button" disabled={busy} onClick={() => action('test')} className="text-lav-700 underline">{busy ? 'Working…' : 'Test connection'}</button>
+      {server.auth === 'oauth' && <><span>OAuth: {status || 'checking'}</span><button type="button" disabled={busy} onClick={() => action(status === 'connected' ? 'disconnect' : 'connect')} className="text-jade-700 underline">{status === 'connected' ? 'Disconnect' : 'Connect OAuth'}</button></>}
+      <button type="button" disabled={busy} onClick={() => action('test')} className="text-jade-700 underline">{busy ? 'Working…' : 'Test connection'}</button>
     </div>
-    {url && <a href={url} target="_blank" rel="noopener noreferrer" className="inline-block px-3 py-2 bg-lav-100 rounded-lg text-lav-700">Authorize in browser</a>}
+    {url && <a href={url} target="_blank" rel="noopener noreferrer" className="inline-block px-3 py-2 bg-jade-100 rounded-lg text-jade-700">Authorize in browser</a>}
     {message && <p role="status" className="break-words">{message}</p>}
   </div>;
 };

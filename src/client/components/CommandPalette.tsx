@@ -100,10 +100,10 @@ export const CommandPalette: React.FC<{ commands: Command[]; onClose: () => void
               aria-selected={i === current}
               onMouseMove={() => setAt(i)}
               onClick={() => run(command)}
-              className={`flex items-center gap-2 px-2.5 py-2 rounded text-[13px] cursor-pointer ${i === current ? 'bg-lav-200 text-ink-900' : 'text-ink-700'}`}
+              className={`flex items-center gap-2 px-2.5 py-2 rounded text-[13px] cursor-pointer ${i === current ? 'bg-jade-200 text-ink-900' : 'text-ink-700'}`}
             >
               <span className="flex-shrink-0 max-w-[70%] truncate">{command.label}</span>
-              {command.detail && <span className={`truncate text-xs ${i === current ? 'text-lav-700' : 'text-ink-400'}`}>{command.detail}</span>}
+              {command.detail && <span className={`truncate text-xs ${i === current ? 'text-jade-700' : 'text-ink-400'}`}>{command.detail}</span>}
               {command.keys && <kbd className="ml-auto flex-shrink-0 font-mono text-[11px] text-ink-500">{command.keys}</kbd>}
             </div>
           ))}

@@ -27,7 +27,7 @@ const Toggle: React.FC<{ on: boolean; onChange: () => void; label: string }> = (
     aria-checked={on}
     aria-label={label}
     onClick={onChange}
-    className={`relative w-8 h-[18px] rounded flex-shrink-0 transition-colors ${on ? 'bg-lav-400' : 'bg-ink-200'}`}
+    className={`relative w-8 h-[18px] rounded flex-shrink-0 transition-colors ${on ? 'bg-jade-400' : 'bg-ink-200'}`}
   >
     <span className={`absolute top-[2px] w-[14px] h-[14px] rounded bg-ink-900 transition-all ${on ? 'left-[16px]' : 'left-[2px]'}`} />
   </button>
@@ -47,7 +47,7 @@ const WorkerTargets: React.FC<{ workerIds: string[]; selected: string[]; onChang
       <span className="text-[10.5px] text-ink-400 mr-0.5">For</span>
       <button
         onClick={() => onChange([])}
-        className={`px-2 py-0.5 rounded text-[10.5px] transition-colors ${all ? 'bg-lav-100 text-lav-700' : 'bg-ink-50 text-ink-500 hover:bg-ink-100'}`}
+        className={`px-2 py-0.5 rounded text-[10.5px] transition-colors ${all ? 'bg-jade-100 text-jade-700' : 'bg-ink-50 text-ink-500 hover:bg-ink-100'}`}
       >
         all workers
       </button>
@@ -57,7 +57,7 @@ const WorkerTargets: React.FC<{ workerIds: string[]; selected: string[]; onChang
           <button
             key={id}
             onClick={() => toggle(id)}
-            className={`px-2 py-0.5 rounded text-[10.5px] font-mono transition-colors ${on ? 'bg-lav-100 text-lav-700' : 'bg-ink-50 text-ink-500 hover:bg-ink-100'}`}
+            className={`px-2 py-0.5 rounded text-[10.5px] font-mono transition-colors ${on ? 'bg-jade-100 text-jade-700' : 'bg-ink-50 text-ink-500 hover:bg-ink-100'}`}
           >
             @{id}
           </button>
@@ -219,7 +219,7 @@ export const CustomizationsDrawer: React.FC<CustomizationsDrawerProps> = ({
                               onChange={e =>
                                 setServers(prev => ({ ...prev, [s.id]: { ...state, values: { ...state.values, [input.key]: e.target.value } } }))
                               }
-                              className="w-full bg-ink-50 rounded-lg px-2.5 py-1.5 text-[11.5px] font-mono text-ink-800 placeholder-ink-400 ring-1 ring-ink-200 focus:outline-none focus:ring-lav-300"
+                              className="w-full bg-ink-50 rounded-lg px-2.5 py-1.5 text-[11.5px] font-mono text-ink-800 placeholder-ink-400 ring-1 ring-ink-200 focus:outline-none focus:ring-jade-300"
                             />
                           </label>
                         ))}
@@ -244,7 +244,7 @@ export const CustomizationsDrawer: React.FC<CustomizationsDrawerProps> = ({
               <button
                 onClick={handleApply}
                 disabled={saving}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-lav-200 hover:bg-lav-300 text-lav-700 font-medium text-xs disabled:opacity-50"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-jade-400 hover:bg-jade-500 text-ink-25 font-medium text-xs disabled:opacity-50"
               >
                 <Check className="w-3.5 h-3.5" /> {saving ? 'Saving…' : 'Apply'}
               </button>

@@ -123,7 +123,7 @@ export const StartupProgressModal: React.FC<StartupProgressModalProps> = ({
         {/* Progress Bar */}
         <div className="w-full bg-ink-50 rounded h-1.5 mb-6 overflow-hidden">
           <div
-            className="bg-lav-400 h-1.5 rounded transition-all duration-300"
+            className="bg-jade-400 h-1.5 rounded transition-all duration-300"
             style={{ width: `${Math.max(10, progressPct)}%` }}
           />
         </div>
@@ -140,10 +140,10 @@ export const StartupProgressModal: React.FC<StartupProgressModalProps> = ({
               <div className="flex items-start gap-3 min-w-0">
                 <div className={`p-1.5 rounded-lg mt-0.5 ${
                   stage.status === 'success'
-                    ? 'text-mint-600 bg-mint-100'
+                    ? 'text-moss-600 bg-moss-100'
                     : stage.status === 'warning'
                     ? 'text-butter-600 bg-butter-100'
-                    : 'text-lav-600 bg-lav-100'
+                    : 'text-jade-600 bg-jade-100'
                 }`}>
                   {stage.icon}
                 </div>
@@ -155,10 +155,10 @@ export const StartupProgressModal: React.FC<StartupProgressModalProps> = ({
 
               <div className="flex items-center gap-1.5 ml-2 flex-shrink-0">
                 {stage.status === 'success' && (
-                  <CheckCircle2 className="w-4 h-4 text-mint-600" />
+                  <CheckCircle2 className="w-4 h-4 text-moss-600" />
                 )}
                 {stage.status === 'running' && (
-                  <Loader2 className="w-4 h-4 text-lav-600 animate-spin" />
+                  <Loader2 className="w-4 h-4 text-jade-600 animate-spin" />
                 )}
                 {stage.status === 'warning' && (
                   <AlertCircle className="w-4 h-4 text-butter-600" />

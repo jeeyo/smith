@@ -74,7 +74,7 @@ const DiffCard: React.FC<{
       <div className="px-3.5 py-2.5 flex items-center gap-2 text-[11.5px] font-mono">
         <FileCode className="w-3.5 h-3.5 text-ink-400 flex-shrink-0" />
         <span className="text-ink-700 truncate">{summary.branch}</span>
-        <span className="ml-auto px-1.5 rounded bg-mint-100 text-mint-700">+{summary.totalAdditions}</span>
+        <span className="ml-auto px-1.5 rounded bg-moss-100 text-moss-700">+{summary.totalAdditions}</span>
         <span className={`px-1.5 rounded ${summary.totalDeletions > 0 ? 'bg-rose-100 text-rose-700' : 'bg-ink-100 text-ink-500'}`}>-{summary.totalDeletions}</span>
         <span className="text-ink-400 font-sans">{summary.changedFilesCount} file(s)</span>
       </div>
@@ -84,7 +84,7 @@ const DiffCard: React.FC<{
             <div key={f.file} className="flex items-center justify-between gap-2 py-0.5">
               <span className="text-ink-600 truncate">{f.file}</span>
               <span className="flex-shrink-0">
-                <span className="text-mint-600">+{f.additions}</span> <span className="text-rose-500">-{f.deletions}</span>
+                <span className="text-moss-600">+{f.additions}</span> <span className="text-rose-500">-{f.deletions}</span>
               </span>
             </div>
           ))}
@@ -104,7 +104,7 @@ const DiffCard: React.FC<{
         <button
           onClick={() => run('merge')}
           disabled={busy !== null}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-lav-200 hover:bg-lav-300 text-lav-700 font-medium disabled:opacity-50 transition-colors"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-jade-400 hover:bg-jade-500 text-ink-25 font-medium disabled:opacity-50 transition-colors"
         >
           <GitMerge className="w-3.5 h-3.5" /> {busy === 'merge' ? 'Merging…' : `Merge into ${summary.baseBranch}`}
         </button>
@@ -116,7 +116,7 @@ const DiffCard: React.FC<{
         >
           <Trash2 className="w-3.5 h-3.5" /> Discard uncommitted
         </button>
-        {result && <span className={result.ok ? 'text-mint-600' : 'text-rose-600'}>{result.text}</span>}
+        {result && <span className={result.ok ? 'text-moss-600' : 'text-rose-600'}>{result.text}</span>}
       </div>
     </div>
   );
@@ -125,8 +125,8 @@ const DiffCard: React.FC<{
 const KIND_ICON: Partial<Record<NonNullable<GoalChatMessage['kind']>, React.ReactNode>> = {
   question: <HelpCircle className="w-3.5 h-3.5 text-butter-600" />,
   paused: <PauseCircle className="w-3.5 h-3.5 text-butter-600" />,
-  plan: <Lightbulb className="w-3.5 h-3.5 text-lav-500" />,
-  completed: <CheckCircle2 className="w-3.5 h-3.5 text-mint-500" />,
+  plan: <Lightbulb className="w-3.5 h-3.5 text-jade-500" />,
+  completed: <CheckCircle2 className="w-3.5 h-3.5 text-moss-500" />,
   error: <AlertCircle className="w-3.5 h-3.5 text-rose-500" />
 };
 
@@ -222,7 +222,7 @@ export const GoalChat: React.FC<GoalChatProps> = ({
             A session is an isolated git worktree and a team of agent workers. Create one, then state a goal and the team plans and works it on a shared board.
           </p>
         </div>
-        <button onClick={onOpenNewSession} className="px-4 py-2 rounded-xl bg-lav-200 hover:bg-lav-300 text-lav-700 text-xs font-medium transition-colors">
+        <button onClick={onOpenNewSession} className="px-4 py-2 rounded-xl bg-jade-400 hover:bg-jade-500 text-ink-25 text-xs font-medium transition-colors">
           New session
         </button>
       </div>
@@ -318,13 +318,13 @@ export const GoalChat: React.FC<GoalChatProps> = ({
       }}
     >
       {dropping && (
-        <div className="absolute inset-2 z-20 rounded-2xl border-2 border-dashed border-lav-300 bg-lav-50/90 flex items-center justify-center text-[13px] text-lav-700 pointer-events-none">
+        <div className="absolute inset-2 z-20 rounded-2xl border-2 border-dashed border-jade-300 bg-jade-50/90 flex items-center justify-center text-[13px] text-jade-700 pointer-events-none">
           Drop a plan or another text file
         </div>
       )}
       <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-5 space-y-3.5 select-text">
         {messages.length === 0 && (
-          <div className="rounded-2xl bg-lav-50 px-4 py-3.5 text-[12.5px] text-ink-600 leading-relaxed">
+          <div className="rounded-2xl bg-jade-50 px-4 py-3.5 text-[12.5px] text-ink-600 leading-relaxed">
             <p className="font-medium text-ink-800 mb-1">How do you want to start?</p>
             <ul className="mb-2 space-y-0.5">
               {MODES.map(m => (
@@ -340,7 +340,7 @@ export const GoalChat: React.FC<GoalChatProps> = ({
         {messages.map(msg =>
           msg.sender === 'user' ? (
             <div key={msg.id} className="flex justify-end">
-              <div className="max-w-[85%] min-w-0 px-3.5 py-2.5 rounded-2xl rounded-br-md bg-lav-100 text-ink-900 text-[12.5px] max-h-96 overflow-y-auto"><MarkdownContent content={msg.content} /></div>
+              <div className="max-w-[85%] min-w-0 px-3.5 py-2.5 rounded-2xl rounded-br-md bg-jade-100 text-ink-900 text-[12.5px] max-h-96 overflow-y-auto"><MarkdownContent content={msg.content} /></div>
             </div>
           ) : (
             <div key={msg.id} className="max-w-[94%]">
@@ -349,9 +349,9 @@ export const GoalChat: React.FC<GoalChatProps> = ({
                   msg.kind === 'question'
                     ? 'bg-butter-50 ring-1 ring-butter-200'
                     : msg.kind === 'plan'
-                    ? 'bg-lav-50 ring-1 ring-lav-200'
+                    ? 'bg-jade-50 ring-1 ring-jade-200'
                     : msg.kind === 'completed'
-                    ? 'bg-mint-50'
+                    ? 'bg-moss-50'
                     : msg.kind === 'paused' || msg.kind === 'error'
                     ? 'bg-rose-50'
                     : 'bg-ink-0 shadow-soft'
@@ -394,7 +394,7 @@ export const GoalChat: React.FC<GoalChatProps> = ({
                 aria-selected={i === choice}
                 onMouseDown={e => e.preventDefault()}
                 onClick={() => complete(id)}
-                className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[12px] ${i === choice ? 'bg-lav-100 text-lav-700' : 'text-ink-700 hover:bg-ink-50'}`}
+                className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[12px] ${i === choice ? 'bg-jade-100 text-jade-700' : 'text-ink-700 hover:bg-ink-50'}`}
               >
                 @{id} <span className="text-[11px] text-ink-400 truncate">{currentSession.agents[id].config.model}</span>
               </button>
@@ -402,16 +402,16 @@ export const GoalChat: React.FC<GoalChatProps> = ({
           </div>
         )}
         {talk && (
-          <div className="mb-1.5 flex flex-wrap items-center gap-2 rounded-xl bg-lav-50 px-3 py-2 text-[11.5px] text-ink-700">
-            <Lightbulb className="w-3.5 h-3.5 text-lav-500" />
+          <div className="mb-1.5 flex flex-wrap items-center gap-2 rounded-xl bg-jade-50 px-3 py-2 text-[11.5px] text-ink-700">
+            <Lightbulb className="w-3.5 h-3.5 text-jade-500" />
             <span className="mr-auto">Planning{talk.plan ? ` · draft ${talk.plan.revision}${talk.plan.questions.length > 0 ? `, ${talk.plan.questions.length} open question${talk.plan.questions.length === 1 ? '' : 's'}` : ''}` : ''}</span>
-            {talk.plan && onFilesView && <button onClick={() => onFilesView({ tab: 'plan' })} className="text-lav-700 hover:underline">Read</button>}
+            {talk.plan && onFilesView && <button onClick={() => onFilesView({ tab: 'plan' })} className="text-jade-700 hover:underline">Read</button>}
             {onPlan && <button onClick={() => decide('stop')} disabled={deciding} className="text-ink-500 hover:text-ink-800">Stop planning</button>}
             {talk.plan && onPlan && (
               <button
                 onClick={() => decide('start')}
                 disabled={deciding}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-lav-700 text-xs font-medium disabled:opacity-50 ${talk.plan.questions.length > 0 ? 'bg-ink-0 shadow-soft' : 'bg-lav-200 hover:bg-lav-300'}`}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-jade-700 text-xs font-medium disabled:opacity-50 ${talk.plan.questions.length > 0 ? 'bg-ink-0 shadow-soft' : 'bg-jade-200 hover:bg-jade-300'}`}
               >
                 <Rocket className="w-3.5 h-3.5" /> {talk.plan.questions.length > 0 ? 'Start anyway' : 'Start implementing'}
               </button>
@@ -435,7 +435,7 @@ export const GoalChat: React.FC<GoalChatProps> = ({
           {MODES.filter(m => !talk || m.id !== 'build').filter(m => m.id !== 'plan' || !underWay).map(m => {
             const on = m.id === (talk && mode === 'build' ? 'plan' : mode);
             return (
-              <button key={m.id} onClick={() => setMode(m.id)} aria-pressed={on} title={m.hint} className={`px-2.5 py-1 rounded text-[11.5px] ${on ? 'bg-lav-100 text-lav-700 font-medium' : 'text-ink-500 hover:text-ink-800'}`}>
+              <button key={m.id} onClick={() => setMode(m.id)} aria-pressed={on} title={m.hint} className={`px-2.5 py-1 rounded text-[11.5px] ${on ? 'bg-jade-100 text-jade-700 font-medium' : 'text-ink-500 hover:text-ink-800'}`}>
                 {m.label}
               </button>
             );
@@ -445,7 +445,7 @@ export const GoalChat: React.FC<GoalChatProps> = ({
           </button>
           <input ref={fileRef} type="file" className="hidden" onChange={e => { void attach(e.target.files?.[0]); e.target.value = ''; }} />
         </div>
-        <div className="flex items-end gap-2 bg-ink-0 rounded-2xl px-3.5 py-2.5 shadow-soft ring-1 ring-ink-100 focus-within:ring-lav-300 transition-shadow">
+        <div className="flex items-end gap-2 bg-ink-0 rounded-2xl px-3.5 py-2.5 shadow-soft ring-1 ring-ink-100 focus-within:ring-jade-300 transition-shadow">
           <textarea
             ref={inputRef}
             value={input}
@@ -481,7 +481,7 @@ export const GoalChat: React.FC<GoalChatProps> = ({
             onClick={send}
             disabled={(!input.trim() && !file) || isSending}
             title="Send"
-            className="p-2 rounded-xl bg-lav-200 hover:bg-lav-300 text-lav-700 disabled:opacity-40 transition-colors"
+            className="p-2 rounded-xl bg-jade-400 hover:bg-jade-500 text-ink-25 disabled:opacity-40 transition-colors"
           >
             <Send className="w-3.5 h-3.5" />
           </button>
@@ -516,10 +516,10 @@ export const GoalChat: React.FC<GoalChatProps> = ({
     <div ref={measureRoom} className="flex-1 flex flex-col min-h-0">
       {/* Narrow screens: one panel at a time */}
       <div className="wide:hidden flex items-center gap-1 px-4 py-2 border-b border-ink-100 text-[11.5px] flex-shrink-0">
-        <button onClick={() => showTab('chat')} className={`flex items-center gap-1 px-2.5 py-1 rounded ${!files && narrowTab === 'chat' ? 'bg-lav-100 text-lav-700' : 'text-ink-500'}`}>
+        <button onClick={() => showTab('chat')} className={`flex items-center gap-1 px-2.5 py-1 rounded ${!files && narrowTab === 'chat' ? 'bg-jade-100 text-jade-700' : 'text-ink-500'}`}>
           <MessageSquare className="w-3 h-3" /> Chat
         </button>
-        <button onClick={() => showTab('board')} className={`flex items-center gap-1 px-2.5 py-1 rounded ${!files && narrowTab === 'board' ? 'bg-lav-100 text-lav-700' : 'text-ink-500'}`}>
+        <button onClick={() => showTab('board')} className={`flex items-center gap-1 px-2.5 py-1 rounded ${!files && narrowTab === 'board' ? 'bg-jade-100 text-jade-700' : 'text-ink-500'}`}>
           <LayoutGrid className="w-3 h-3" /> Board{waiting.length > 0 ? ` (${waiting.length} need you)` : ''}
         </button>
       </div>

@@ -3,26 +3,29 @@ import plugin from 'tailwindcss/plugin';
 /** @type {import('tailwindcss').Config} */
 
 /*
- * Smith's palette, on pure black: neutral greys ("ink") for text, surfaces and lines, and six
- * colours for meaning. The scale runs from dark to light: use 50/100 for fills, 200/300 for
- * buttons, borders and lines, 400 for dots, 600/700 for text on them. The page is ink-25.
- *   mint     done, ready, success      lav    primary actions, focus, selection
- *   sky      work in progress           butter  waiting, needs you, warnings
- *   peach    review, merge              rose    failures, destructive actions
+ * Smith's palette, "Aurora" from Good Company Color Palettes: green on near-black.
+ * "ink" is text, surfaces and lines; six colours carry meaning. The page
+ * (ink-25), text (ink-900), jade-400, jade-200 and plum-400 are its five colours; the rest
+ * is derived from them, at a like lightness for every colour. The scale runs from dark to
+ * light: use 50/100 for fills, 200/300 for borders and lines, 400 for dots, 600/700 for text.
+ *   jade     primary actions, focus, selection. A primary button is jade-400 with ink-25 text.
+ *   moss     done, ready, success      sky     work in progress
+ *   plum     review, merge             butter  waiting, needs you, warnings
+ *   rose     failures, destructive actions
  */
 const ink = {
-  0: '#0B0B0B',
-  25: '#000000',
-  50: '#121212',
-  100: '#1C1C1C',
-  200: '#2B2B2B',
-  300: '#404040',
-  400: '#8A8A8A',
-  500: '#A0A0A0',
-  600: '#B8B8B8',
-  700: '#D0D0D0',
-  800: '#E8E8E8',
-  900: '#FAFAFA'
+  0: '#122022',
+  25: '#0C1A1C',
+  50: '#182627',
+  100: '#223031',
+  200: '#2B393A',
+  300: '#3F4D4E',
+  400: '#929F9D',
+  500: '#9FACA9',
+  600: '#B2BFBB',
+  700: '#C6D2CE',
+  800: '#DAE6E1',
+  900: '#E9F5EF'
 };
 
 export default {
@@ -31,18 +34,18 @@ export default {
     extend: {
       colors: {
         ink,
-        mint: { 50: '#07150E', 100: '#0D2418', 200: '#143826', 300: '#1F5639', 400: '#3FB57C', 500: '#5CC993', 600: '#7AD9A9', 700: '#A3E8C5' },
-        lav: { 50: '#0F0C1B', 100: '#1D1735', 200: '#322659', 300: '#48377F', 400: '#8F78E0', 500: '#A593EA', 600: '#BBACF2', 700: '#D8CFFA' },
-        sky: { 50: '#07121C', 100: '#0C2033', 200: '#13324F', 300: '#1D4C78', 400: '#4C9FE0', 500: '#6CB3EA', 600: '#8CC5F1', 700: '#B3DAF8' },
-        butter: { 50: '#171203', 100: '#282006', 200: '#40330A', 300: '#625010', 400: '#E0B92F', 500: '#E8C64F', 600: '#EFD372', 700: '#F6E3A0' },
-        peach: { 50: '#190D06', 100: '#2C180C', 200: '#472713', 300: '#6B3B1D', 400: '#E88A58', 500: '#EE9F75', 600: '#F3B594', 700: '#F8CFB8' },
-        rose: { 50: '#1A080D', 100: '#2F0F18', 200: '#4B1826', 300: '#712539', 400: '#EA6381', 500: '#F07F98', 600: '#F59DB1', 700: '#FAC0CD' }
+        jade: { 50: '#11251C', 100: '#113425', 200: '#1F4D4A', 300: '#036946', 400: '#45D69B', 500: '#52C996', 600: '#80D8AE', 700: '#B2E8CC' },
+        moss: { 50: '#162514', 100: '#1C3318', 200: '#234A1D', 300: '#2E6725', 400: '#5BB74C', 500: '#77C76A', 600: '#97D68D', 700: '#BEE6B7' },
+        sky: { 50: '#14222C', 100: '#182F3F', 200: '#1C445D', 300: '#235E83', 400: '#49A8E4', 500: '#69B9EE', 600: '#8ECBF6', 700: '#B8DFFB' },
+        plum: { 50: '#251C2F', 100: '#342543', 200: '#4B3263', 300: '#69448A', 400: '#C78BFF', 500: '#C894FA', 600: '#D6AEFF', 700: '#E5CEFF' },
+        butter: { 50: '#271F0E', 100: '#372B0D', 200: '#513C05', 300: '#6F5300', 400: '#D7A623', 500: '#E4B955', 600: '#F0CE83', 700: '#FDE7B8' },
+        rose: { 50: '#30181B', 100: '#451F25', 200: '#652933', 300: '#8E3646', 400: '#F66881', 500: '#FF8496', 600: '#FEA6B0', 700: '#FEC9CE' }
       },
       fontFamily: {
         sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'sans-serif'],
         mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace']
       },
-      // A shadow cannot be seen on black, so raised surfaces get a hairline.
+      // A shadow can hardly be seen on a dark page, so raised surfaces get a hairline.
       boxShadow: {
         soft: `0 0 0 1px ${ink[200]}`,
         float: `0 0 0 1px ${ink[300]}, 0 16px 48px #000`

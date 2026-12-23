@@ -23,11 +23,11 @@
   }
 
   ::selection {
-    background: theme('colors.lav.300');
+    background: theme('colors.jade.300');
   }
 
   :focus-visible {
-    outline: 2px solid theme('colors.lav.400');
+    outline: 2px solid theme('colors.jade.400');
     outline-offset: 1px;
   }
 }
@@ -138,8 +138,8 @@
 .markdown-body code:not(pre code) {
   font-family: 'JetBrains Mono', monospace;
   font-size: 0.8em;
-  background-color: theme('colors.lav.100');
-  color: theme('colors.lav.700');
+  background-color: theme('colors.jade.100');
+  color: theme('colors.jade.700');
   padding: 0.12em 0.4em;
   border-radius: 2px;
 }
@@ -166,7 +166,7 @@
 }
 
 .markdown-body blockquote {
-  border-left: 3px solid theme('colors.lav.300');
+  border-left: 3px solid theme('colors.jade.300');
   padding-left: 0.875rem;
   color: theme('colors.ink.500');
   margin-top: 0.5rem;
@@ -175,13 +175,13 @@
 }
 
 .markdown-body a {
-  color: theme('colors.lav.600');
+  color: theme('colors.jade.600');
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
 .markdown-body a:hover {
-  color: theme('colors.lav.700');
+  color: theme('colors.jade.700');
 }
 
 .markdown-body table {

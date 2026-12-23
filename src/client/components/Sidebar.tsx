@@ -20,7 +20,7 @@ interface SidebarProps {
 }
 
 /** A soft colour per session, so sessions are easy to tell apart at a glance. */
-const SESSION_TINTS = ['bg-mint-400', 'bg-lav-400', 'bg-sky-400', 'bg-peach-400', 'bg-butter-400', 'bg-rose-400'];
+const SESSION_TINTS = ['bg-moss-400', 'bg-jade-400', 'bg-sky-400', 'bg-plum-400', 'bg-butter-400', 'bg-rose-400'];
 function tintFor(id: string): string {
   let h = 0;
   for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
@@ -36,7 +36,7 @@ function statusOf(session: Session, isUnseen: boolean): { label: string; tone: s
     case 'planning': return isUnseen ? { label: 'Plan ready', tone: 'bg-butter-100 text-butter-700', urgent: true } : { label: 'Planning', tone: 'bg-ink-100 text-ink-600' };
     case 'working': return { label: 'Working', tone: '' };
     case 'failed': return isUnseen ? { label: 'Failed', tone: 'bg-rose-100 text-rose-700', urgent: true } : null;
-    default: return isUnseen ? { label: session.state === 'completed' ? 'Finished' : 'News', tone: 'bg-mint-100 text-mint-700', urgent: true } : null;
+    default: return isUnseen ? { label: session.state === 'completed' ? 'Finished' : 'News', tone: 'bg-moss-100 text-moss-700', urgent: true } : null;
   }
 }
 
@@ -138,7 +138,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {isSelectionMode ? (
           <span
             className={`w-4 h-4 rounded-md border flex items-center justify-center flex-shrink-0 ${
-              isSelected ? 'bg-lav-200 border-lav-300 text-lav-700' : 'border-ink-300 bg-ink-0'
+              isSelected ? 'bg-jade-200 border-jade-300 text-jade-700' : 'border-ink-300 bg-ink-0'
             }`}
           >
             {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
@@ -210,7 +210,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <button
           onClick={onOpenNewSession}
           title="New session"
-          className="w-8 h-8 rounded-lg bg-lav-200 hover:bg-lav-300 text-lav-700 flex items-center justify-center transition-colors"
+          className="w-8 h-8 rounded-lg bg-jade-400 hover:bg-jade-500 text-ink-25 flex items-center justify-center transition-colors"
         >
           <Plus className="w-4 h-4" />
         </button>
@@ -223,7 +223,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onClick={() => onSelectSession(s)}
                 title={s.name}
                 className={`relative w-8 h-8 rounded-lg flex items-center justify-center text-[11px] font-semibold text-ink-700 transition-all ${tintFor(s.id)} ${
-                  isActive ? 'ring-2 ring-lav-300 ring-offset-2 ring-offset-ink-25' : 'opacity-70 hover:opacity-100'
+                  isActive ? 'ring-2 ring-jade-300 ring-offset-2 ring-offset-ink-25' : 'opacity-70 hover:opacity-100'
                 }`}
               >
                 {s.name.trim().charAt(0).toUpperCase() || '·'}
@@ -265,7 +265,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className="px-3 pb-3">
         <button
           onClick={onOpenNewSession}
-          className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-lav-200 hover:bg-lav-300 text-lav-700 text-xs font-medium transition-colors"
+          className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-jade-400 hover:bg-jade-500 text-ink-25 text-xs font-medium transition-colors"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>New session</span>
@@ -281,7 +281,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               placeholder="Search sessions"
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              className="w-full bg-ink-0 border border-ink-100 rounded-lg pl-8 pr-7 py-1.5 text-xs text-ink-800 placeholder-ink-400 focus:outline-none focus:border-lav-300 transition-colors"
+              className="w-full bg-ink-0 border border-ink-100 rounded-lg pl-8 pr-7 py-1.5 text-xs text-ink-800 placeholder-ink-400 focus:outline-none focus:border-jade-300 transition-colors"
             />
             {searchQuery && (
               <button onClick={() => setSearchQuery('')} className="absolute right-2 text-ink-400 hover:text-ink-700">
@@ -318,7 +318,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               <span
                 className={`w-4 h-4 rounded-md border flex items-center justify-center ${
-                  isAllSelected ? 'bg-lav-200 border-lav-300 text-lav-700' : 'border-ink-300 bg-ink-0'
+                  isAllSelected ? 'bg-jade-200 border-jade-300 text-jade-700' : 'border-ink-300 bg-ink-0'
                 }`}
               >
                 {isAllSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
@@ -378,7 +378,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       <div className="p-3 space-y-1">
         <div className="flex items-center gap-1.5 px-2.5 text-[11px] text-ink-500">
-          <span className={`w-1.5 h-1.5 rounded-full ${readyCount > 0 ? 'bg-mint-400' : 'bg-ink-300'}`} />
+          <span className={`w-1.5 h-1.5 rounded-full ${readyCount > 0 ? 'bg-moss-400' : 'bg-ink-300'}`} />
           {readyCount > 0 ? `${readyCount} agent CLI${readyCount === 1 ? '' : 's'} ready` : 'No agent CLI ready'}
         </div>
         <button

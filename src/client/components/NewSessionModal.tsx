@@ -183,7 +183,7 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
   };
 
   const inputClass =
-    'w-full bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-900 placeholder-ink-400 ring-1 ring-ink-200 focus:outline-none focus:ring-lav-300 focus:bg-ink-0 transition';
+    'w-full bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-900 placeholder-ink-400 ring-1 ring-ink-200 focus:outline-none focus:ring-jade-300 focus:bg-ink-0 transition';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-[2px] p-3 sm:p-4">
@@ -210,7 +210,7 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
                 <label htmlFor="session-repo" className="block text-[11px] font-medium text-ink-500 mb-1.5">Repository path</label>
                 <div className="flex gap-2">
                   <input id="session-repo" value={repoPath} onChange={e => setRepoPath(e.target.value)} placeholder="/Users/you/code/project" className={`${inputClass} font-mono min-w-0`} />
-                  <button onClick={() => setFolderPickerOpen(true)} className="px-3 rounded-xl bg-lav-100 text-lav-700" aria-label="Browse repository folders">Browse</button>
+                  <button onClick={() => setFolderPickerOpen(true)} className="px-3 rounded-xl bg-jade-100 text-jade-700" aria-label="Browse repository folders">Browse</button>
                 </div>
               </div>
               <div>
@@ -230,7 +230,7 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
                 <span className="font-medium text-ink-800 flex items-center gap-1.5">
                   <Users className="w-3.5 h-3.5 text-ink-400" /> Workers
                 </span>
-                <button onClick={addWorker} className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-lav-700 hover:bg-lav-50 font-medium">
+                <button onClick={addWorker} className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-jade-700 hover:bg-jade-50 font-medium">
                   <Plus className="w-3 h-3" /> Add worker
                 </button>
               </div>
@@ -322,7 +322,7 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
                     key={mode.id}
                     onClick={() => setReviewMode(mode.id)}
                     className={`p-3 rounded-xl text-left transition-all ${
-                      reviewMode === mode.id ? 'bg-lav-50 ring-2 ring-lav-300' : 'bg-ink-50 hover:bg-ink-100'
+                      reviewMode === mode.id ? 'bg-jade-50 ring-2 ring-jade-300' : 'bg-ink-50 hover:bg-ink-100'
                     }`}
                   >
                     <div className="font-medium text-ink-800">{mode.label}</div>
@@ -341,7 +341,7 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
           <button onClick={onClose} disabled={isCreating} className="px-3.5 py-2 rounded-xl hover:bg-ink-50 text-ink-500 hover:text-ink-800 font-medium text-xs disabled:opacity-50">
             Cancel
           </button>
-          <button onClick={handleCreate} disabled={isCreating || branchesLoading} className="px-4 py-2 rounded-xl bg-lav-200 hover:bg-lav-300 text-lav-700 font-medium text-xs disabled:opacity-50">
+          <button onClick={handleCreate} disabled={isCreating || branchesLoading} className="px-4 py-2 rounded-xl bg-jade-400 hover:bg-jade-500 text-ink-25 font-medium text-xs disabled:opacity-50">
             {isCreating ? 'Creating…' : 'Create session'}
           </button>
         </div>

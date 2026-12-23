@@ -120,7 +120,7 @@ function useJson<T>(url: string | null, version: unknown = 0): { data?: T; error
 const Notice: React.FC<{ children: React.ReactNode }> = ({ children }) => <div className="text-xs text-ink-400 py-16 px-6 text-center leading-relaxed">{children}</div>;
 const Loading = () => <Notice><Loader2 aria-label="Loading" className="w-4 h-4 animate-spin inline" /></Notice>;
 
-const LINE_TONE = { add: 'bg-mint-50', del: 'bg-rose-50', same: '' };
+const LINE_TONE = { add: 'bg-moss-50', del: 'bg-rose-50', same: '' };
 const LINE_MARK = { add: '+', del: '−', same: '' };
 
 /** The remarks on one file of a diff, and how to change them. */
@@ -145,10 +145,10 @@ const RemarkBox: React.FC<{ text: string; onSave: (text: string) => void; onCanc
         }}
         rows={Math.min(6, Math.max(2, text.split('\n').length))}
         placeholder="What should change here?"
-        className="w-full bg-ink-0 border border-ink-200 rounded px-2.5 py-2 text-[12px] text-ink-900 placeholder-ink-400 focus:outline-none focus:border-lav-300 resize-none"
+        className="w-full bg-ink-0 border border-ink-200 rounded px-2.5 py-2 text-[12px] text-ink-900 placeholder-ink-400 focus:outline-none focus:border-jade-300 resize-none"
       />
       <div className="mt-1.5 flex items-center gap-1.5 text-[11.5px]">
-        <button onClick={() => onSave(text)} className="px-2.5 py-1 rounded bg-lav-200 hover:bg-lav-300 text-lav-700 font-medium">{before && !text.trim() ? 'Remove comment' : 'Save comment'}</button>
+        <button onClick={() => onSave(text)} className="px-2.5 py-1 rounded bg-jade-400 hover:bg-jade-500 text-ink-25 font-medium">{before && !text.trim() ? 'Remove comment' : 'Save comment'}</button>
         <button onClick={onCancel} className="px-2 py-1 text-ink-500 hover:text-ink-800">Cancel</button>
       </div>
     </div>
@@ -186,14 +186,14 @@ export const PatchView: React.FC<{ patch: string; remarks?: Remarks }> = ({ patc
                     onClick={() => setWriting(at)}
                     aria-label={`Comment on line ${line.new ?? line.old}`}
                     title="Comment on this line"
-                    className="absolute left-0 inset-y-0 w-[72px] flex items-start pl-0.5 text-lav-700 opacity-0 hover:opacity-100 focus:opacity-100 group-hover:opacity-100"
+                    className="absolute left-0 inset-y-0 w-[72px] flex items-start pl-0.5 text-jade-700 opacity-0 hover:opacity-100 focus:opacity-100 group-hover:opacity-100"
                   >
-                    <MessageSquarePlus className="w-3.5 h-3.5 mt-px bg-lav-200 rounded-sm" />
+                    <MessageSquarePlus className="w-3.5 h-3.5 mt-px bg-jade-200 rounded-sm" />
                   </button>
                 )}
                 <span className="w-9 flex-shrink-0 pr-1.5 text-right text-ink-400 select-none">{line.old}</span>
                 <span className="w-9 flex-shrink-0 pr-1.5 text-right text-ink-400 select-none">{line.new}</span>
-                <span className={`w-4 flex-shrink-0 text-center select-none ${line.kind === 'add' ? 'text-mint-600' : 'text-rose-600'}`}>{LINE_MARK[line.kind]}</span>
+                <span className={`w-4 flex-shrink-0 text-center select-none ${line.kind === 'add' ? 'text-moss-600' : 'text-rose-600'}`}>{LINE_MARK[line.kind]}</span>
                 <span className="flex-1 min-w-0 pr-3 whitespace-pre-wrap [overflow-wrap:anywhere] text-ink-800">
                   {line.text || ' '}
                   {line.noNewline && <span className="text-ink-400 select-none" title="No line break at the end of the file"> ⏎̸</span>}
@@ -202,7 +202,7 @@ export const PatchView: React.FC<{ patch: string; remarks?: Remarks }> = ({ patc
               {remarks && writing === at ? (
                 <RemarkBox text={remark?.text || ''} onSave={text => { remarks.save(line, text.trim()); setWriting(null); }} onCancel={() => setWriting(null)} />
               ) : remark ? (
-                <button onClick={() => setWriting(at)} title="Change this comment" className="w-full flex items-start gap-2 px-3 py-1.5 bg-lav-50 border-y border-lav-200 font-sans text-[12px] text-left text-lav-800 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                <button onClick={() => setWriting(at)} title="Change this comment" className="w-full flex items-start gap-2 px-3 py-1.5 bg-jade-50 border-y border-jade-200 font-sans text-[12px] text-left text-jade-700 whitespace-pre-wrap [overflow-wrap:anywhere]">
                   <MessageSquarePlus className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" /> {remark.text}
                 </button>
               ) : null}
@@ -213,17 +213,17 @@ export const PatchView: React.FC<{ patch: string; remarks?: Remarks }> = ({ patc
         );
       })}
       {!all && total > FIRST_LINES && (
-        <button onClick={() => setAll(true)} className="w-full py-2 text-lav-600 hover:bg-lav-50 font-sans">Show the other {total - FIRST_LINES} lines</button>
+        <button onClick={() => setAll(true)} className="w-full py-2 text-jade-600 hover:bg-jade-50 font-sans">Show the other {total - FIRST_LINES} lines</button>
       )}
     </div>
   );
 };
 
 const STATUS_TONE: Record<ChangedFile['status'], string> = {
-  added: 'bg-mint-100 text-mint-700',
+  added: 'bg-moss-100 text-moss-700',
   modified: 'bg-sky-100 text-sky-700',
   deleted: 'bg-rose-100 text-rose-700',
-  renamed: 'bg-peach-100 text-peach-700'
+  renamed: 'bg-plum-100 text-plum-700'
 };
 
 const FileDiff: React.FC<{ sessionId: string; set: ChangeSet; file: ChangedFile; startOpen: boolean; onRead: () => void; comments?: ReviewComment[]; onComments?: (comments: ReviewComment[]) => void }> = ({ sessionId, set, file, startOpen, onRead, comments = [], onComments }) => {
@@ -249,13 +249,13 @@ const FileDiff: React.FC<{ sessionId: string; set: ChangeSet; file: ChangedFile;
             {file.file}
           </span>
           <span className={`px-1.5 rounded text-[10px] flex-shrink-0 ${STATUS_TONE[file.status]}`}>{file.status}</span>
-          {here.length > 0 && <span className="px-1.5 rounded text-[10px] flex-shrink-0 bg-lav-100 text-lav-700">{here.length} comment{here.length === 1 ? '' : 's'}</span>}
+          {here.length > 0 && <span className="px-1.5 rounded text-[10px] flex-shrink-0 bg-jade-100 text-jade-700">{here.length} comment{here.length === 1 ? '' : 's'}</span>}
           <span className="ml-auto font-mono text-[11px] flex-shrink-0">
-            <span className="text-mint-600">+{file.additions}</span> <span className="text-rose-600">−{file.deletions}</span>
+            <span className="text-moss-600">+{file.additions}</span> <span className="text-rose-600">−{file.deletions}</span>
           </span>
         </button>
         {file.status !== 'deleted' && (
-          <button onClick={onRead} title="Read the whole file" className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-lav-700 bg-lav-50 hover:bg-lav-100">
+          <button onClick={onRead} title="Read the whole file" className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-jade-700 bg-jade-50 hover:bg-jade-100">
             <BookOpen className="w-3 h-3" /> Read
           </button>
         )}
@@ -276,7 +276,7 @@ const Changes: React.FC<{ sessionId: string; sets: ChangeSet[]; empty: string; o
   return (
     <div className="px-3 sm:px-4 pb-6 space-y-2">
       <div className="text-[11.5px] text-ink-500 px-1">
-        {files.length} file{files.length === 1 ? '' : 's'} <span className="ml-1 font-mono text-mint-600">+{sum('additions')}</span> <span className="font-mono text-rose-600">−{sum('deletions')}</span>
+        {files.length} file{files.length === 1 ? '' : 's'} <span className="ml-1 font-mono text-moss-600">+{sum('additions')}</span> <span className="font-mono text-rose-600">−{sum('deletions')}</span>
       </div>
       {sets.map((set, i) => (
         <React.Fragment key={`${set.cardId}-${i}`}>
@@ -369,7 +369,7 @@ const DocList: React.FC<{ sessionId: string; version: unknown; onOpen: (path: st
         onChange={e => setFilter(e.target.value)}
         aria-label="Find a Markdown file"
         placeholder={`Find in ${data.files.length} Markdown file${data.files.length === 1 ? '' : 's'}…`}
-        className="w-full mb-2 px-3 py-2 rounded-xl bg-ink-0 shadow-soft text-[12px] text-ink-900 placeholder-ink-400 focus:outline-none focus:ring-1 focus:ring-lav-300"
+        className="w-full mb-2 px-3 py-2 rounded-xl bg-ink-0 shadow-soft text-[12px] text-ink-900 placeholder-ink-400 focus:outline-none focus:ring-1 focus:ring-jade-300"
       />
       {shown.map(file => {
         const cut = file.lastIndexOf('/') + 1;
@@ -430,7 +430,7 @@ export const FilesPanel: React.FC<FilesPanelProps> = ({ sessionId, baseBranch, r
               key={tab}
               onClick={() => onView({ tab })}
               aria-pressed={view.tab === tab}
-              className={`px-2.5 py-1 rounded text-[11.5px] whitespace-nowrap ${view.tab === tab ? 'bg-lav-100 text-lav-700 font-medium' : 'text-ink-500 hover:text-ink-800'}`}
+              className={`px-2.5 py-1 rounded text-[11.5px] whitespace-nowrap ${view.tab === tab ? 'bg-jade-100 text-jade-700 font-medium' : 'text-ink-500 hover:text-ink-800'}`}
             >
               {label}
             </button>
@@ -503,7 +503,7 @@ export const FilesPanel: React.FC<FilesPanelProps> = ({ sessionId, baseBranch, r
           <span className="mr-auto text-ink-700">{comments.length} comment{comments.length === 1 ? '' : 's'} not sent yet</span>
           {problem && <span role="alert" className="w-full order-first text-rose-600">{problem}</span>}
           <button onClick={() => onComments?.([])} className="px-2 py-1.5 text-ink-500 hover:text-ink-800">Discard</button>
-          <button onClick={sendComments} disabled={sending} className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-lav-200 hover:bg-lav-300 text-lav-700 font-medium disabled:opacity-40">
+          <button onClick={sendComments} disabled={sending} className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-jade-400 hover:bg-jade-500 text-ink-25 font-medium disabled:opacity-40">
             <Send className="w-3.5 h-3.5" /> Send to team
           </button>
         </div>

@@ -29,18 +29,18 @@ try {
     fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif',
     themeVariables: {
       darkMode: true,
-      background: '#000000',
-      mainBkg: '#1D1735',
-      nodeBorder: '#8F78E0',
-      clusterBkg: '#121212',
-      clusterBorder: '#2B2B2B',
-      lineColor: '#8A8A8A',
-      textColor: '#E8E8E8',
-      primaryColor: '#1D1735',
-      primaryTextColor: '#E8E8E8',
-      primaryBorderColor: '#8F78E0',
-      secondaryColor: '#0D2418',
-      tertiaryColor: '#0C2033'
+      background: '#0C1A1C',
+      mainBkg: '#113425',
+      nodeBorder: '#45D69B',
+      clusterBkg: '#182627',
+      clusterBorder: '#2B393A',
+      lineColor: '#929F9D',
+      textColor: '#DAE6E1',
+      primaryColor: '#113425',
+      primaryTextColor: '#DAE6E1',
+      primaryBorderColor: '#45D69B',
+      secondaryColor: '#1C3318',
+      tertiaryColor: '#182F3F'
     }
   });
 } catch {}
@@ -90,9 +90,9 @@ export const ArtifactPreview: React.FC<ArtifactPreviewProps> = ({ artifacts }) =
                 }`}
               >
                 {art.type === 'mermaid' && <Code className="w-3.5 h-3.5 text-sky-600" />}
-                {art.type === 'html' && <Eye className="w-3.5 h-3.5 text-mint-600" />}
+                {art.type === 'html' && <Eye className="w-3.5 h-3.5 text-moss-600" />}
                 {art.type === 'image' && <ImageIcon className="w-3.5 h-3.5 text-butter-600" />}
-                {art.type === 'other' && <Download className="w-3.5 h-3.5 text-lav-600" />}
+                {art.type === 'other' && <Download className="w-3.5 h-3.5 text-jade-600" />}
                 <span className="truncate max-w-[140px]">{art.name}</span>
                 <span className="text-[10px] uppercase font-mono px-1 py-0.2 rounded bg-ink-50 text-ink-500 border border-ink-100">
                   {art.type}
@@ -168,7 +168,7 @@ export const ArtifactPreview: React.FC<ArtifactPreviewProps> = ({ artifacts }) =
               title="Copy code"
               className="p-1.5 rounded-lg bg-ink-50 hover:bg-ink-100 text-ink-600 hover:text-ink-800 border border-ink-100 transition-colors"
             >
-              {copied ? <Check className="w-3.5 h-3.5 text-mint-600" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? <Check className="w-3.5 h-3.5 text-moss-600" /> : <Copy className="w-3.5 h-3.5" />}
             </button>
           )}
 
@@ -243,7 +243,7 @@ export const ArtifactPreview: React.FC<ArtifactPreviewProps> = ({ artifacts }) =
               <div className="flex flex-col items-center justify-center p-8 text-center max-w-md w-full bg-ink-50 rounded-xl border border-ink-100 space-y-3">
                 <div className="w-12 h-12 rounded-xl bg-ink-100 flex items-center justify-center text-ink-700">
                   {activeArtifact.name.endsWith('.zip') || activeArtifact.name.endsWith('.tar') ? (
-                    <FileArchive className="w-6 h-6 text-lav-600" />
+                    <FileArchive className="w-6 h-6 text-jade-600" />
                   ) : activeArtifact.name.endsWith('.json') || activeArtifact.name.endsWith('.ts') ? (
                     <FileCode className="w-6 h-6 text-sky-600" />
                   ) : (
@@ -265,7 +265,7 @@ export const ArtifactPreview: React.FC<ArtifactPreviewProps> = ({ artifacts }) =
                   <a
                     href={activeArtifact.url ? `${activeArtifact.url}&download=1` : '#'}
                     download={activeArtifact.name}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-lav-200 hover:bg-lav-300 text-lav-700 text-xs font-semibold shadow transition-colors"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-jade-400 hover:bg-jade-500 text-ink-25 text-xs font-semibold shadow transition-colors"
                   >
                     <Download className="w-4 h-4" />
                     <span>Download {activeArtifact.name}</span>

@@ -76,14 +76,14 @@ export const TopBar: React.FC<TopBarProps> = ({
           const status = health?.status;
           const tone =
             status === 'ready'
-              ? 'bg-mint-50 text-mint-700'
+              ? 'bg-moss-50 text-moss-700'
               : status === 'not_logged_in'
               ? 'bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer'
               : status === 'not_installed'
               ? 'bg-ink-50 text-ink-400'
               : 'bg-butter-50 text-butter-700';
           const dot =
-            status === 'ready' ? 'bg-mint-400' : status === 'not_logged_in' ? 'bg-rose-400' : status === 'not_installed' ? 'bg-ink-300' : 'bg-butter-400';
+            status === 'ready' ? 'bg-moss-400' : status === 'not_logged_in' ? 'bg-rose-400' : status === 'not_installed' ? 'bg-ink-300' : 'bg-butter-400';
           const suffix = status === 'not_logged_in' ? ' · log in' : status === 'not_installed' ? ' · not installed' : '';
           return (
             <button
@@ -106,12 +106,12 @@ export const TopBar: React.FC<TopBarProps> = ({
       {costSummary && <CostWidget costSummary={costSummary} />}
 
       {onToggleFiles && (
-        <button onClick={onToggleFiles} aria-pressed={!!isFilesOpen} aria-label="Changes and files" title="Changes and files" className={isFilesOpen ? 'p-2 rounded-lg text-lav-700 bg-lav-100' : iconButton}>
+        <button onClick={onToggleFiles} aria-pressed={!!isFilesOpen} aria-label="Changes and files" title="Changes and files" className={isFilesOpen ? 'p-2 rounded-lg text-jade-700 bg-jade-100' : iconButton}>
           <FileDiff className="w-4 h-4" />
         </button>
       )}
       {onOpenTerminal && (
-        <button onClick={() => onOpenTerminal('')} aria-pressed={!!isTerminalOpen} aria-label="Terminal" title="Terminal (Ctrl+`)" className={isTerminalOpen ? 'p-2 rounded-lg text-lav-700 bg-lav-100' : iconButton}>
+        <button onClick={() => onOpenTerminal('')} aria-pressed={!!isTerminalOpen} aria-label="Terminal" title="Terminal (Ctrl+`)" className={isTerminalOpen ? 'p-2 rounded-lg text-jade-700 bg-jade-100' : iconButton}>
           <Terminal className="w-4 h-4" />
         </button>
       )}

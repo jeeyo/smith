@@ -78,11 +78,11 @@ const ToolList: React.FC<{
         <span className="font-medium text-ink-800 flex items-center gap-1.5">{icon} {title}</span>
         <span className="text-[11px] text-ink-400">{picked} of {rows.length} picked</span>
         <span className="flex-1" />
-        <button type="button" onClick={() => onChange(pick(off, kind, shown, true))} className="text-[11px] text-lav-700 hover:underline">{words ? 'Pick found' : 'Pick all'}</button>
+        <button type="button" onClick={() => onChange(pick(off, kind, shown, true))} className="text-[11px] text-jade-700 hover:underline">{words ? 'Pick found' : 'Pick all'}</button>
         <button type="button" onClick={() => onChange(pick(off, kind, shown, false))} className="text-[11px] text-ink-500 hover:underline">{words ? 'Clear found' : 'Clear'}</button>
       </div>
       {rows.length > 8 && (
-        <label className="flex items-center gap-2 px-3 py-1.5 mb-1.5 rounded-xl bg-ink-50 ring-1 ring-ink-200 focus-within:ring-lav-300">
+        <label className="flex items-center gap-2 px-3 py-1.5 mb-1.5 rounded-xl bg-ink-50 ring-1 ring-ink-200 focus-within:ring-jade-300">
           <Search className="w-3.5 h-3.5 text-ink-400" />
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder={`Search ${title.toLowerCase()}`} aria-label={`Search ${title.toLowerCase()}`} className="flex-1 min-w-0 bg-transparent text-xs text-ink-900 placeholder-ink-400 focus:outline-none" />
         </label>
@@ -100,7 +100,7 @@ const ToolList: React.FC<{
               onClick={() => onChange(pick(off, kind, [row], !on))}
               className={`w-full flex items-start gap-2 px-2 py-1.5 rounded-lg text-left transition-colors ${on ? 'bg-ink-0' : 'hover:bg-ink-100'}`}
             >
-              <span className={`mt-[1px] w-3.5 h-3.5 rounded flex-shrink-0 flex items-center justify-center ${on ? 'bg-lav-400 text-ink-0' : 'bg-ink-0 ring-1 ring-ink-200'}`}>
+              <span className={`mt-[1px] w-3.5 h-3.5 rounded flex-shrink-0 flex items-center justify-center ${on ? 'bg-jade-400 text-ink-0' : 'bg-ink-0 ring-1 ring-ink-200'}`}>
                 {on && <Check className="w-3 h-3" strokeWidth={3} />}
               </span>
               <span className="min-w-0 flex-1">

@@ -10,6 +10,11 @@ describe('logo', () => {
     }
   });
 
+  it('fills the whole square, so that the system does not frame the app icon', () => {
+    expect(LOGO_PIXELS.join('')).not.toContain('.');
+    expect(1024 % LOGO_SIZE).toBe(0);
+  });
+
   it('paints the tile first, under every pixel, with one path per colour', () => {
     const layers = logoLayers();
     expect(layers[0].color).toBe(LOGO_PALETTE[LOGO_BACKGROUND]);

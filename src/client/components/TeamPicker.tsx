@@ -53,7 +53,7 @@ export const TeamPicker: React.FC<TeamPickerProps> = ({ isOpen, team, draft, mis
   };
   const saveName = () => run(() => (naming === 'rename' && team ? request(`/teams/${team.id}`, 'PUT', { name }) : request('/teams', 'POST', { name, ...draft })));
   const changed = !!team && !!draft && !same(team, draft);
-  const link = 'text-[11px] text-lav-700 hover:underline disabled:text-ink-300 disabled:no-underline';
+  const link = 'text-[11px] text-jade-700 hover:underline disabled:text-ink-300 disabled:no-underline';
 
   return (
     <div>
@@ -64,7 +64,7 @@ export const TeamPicker: React.FC<TeamPickerProps> = ({ isOpen, team, draft, mis
         id="session-team"
         value={team?.id || ''}
         onChange={e => { setNaming(null); setDeleting(false); setError(''); onSelect(teams.find(t => t.id === e.target.value) || null, true); }}
-        className="w-full bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-900 focus:outline-none focus:ring-1 focus:ring-lav-300"
+        className="w-full bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-900 focus:outline-none focus:ring-1 focus:ring-jade-300"
       >
         <option value="">{teams.length > 0 ? 'Put one together below' : 'No saved teams yet. Put one together below'}</option>
         {teams.map(t => <option key={t.id} value={t.id}>{t.name} ({t.agents.length} {t.agents.length === 1 ? 'worker' : 'workers'})</option>)}
@@ -80,9 +80,9 @@ export const TeamPicker: React.FC<TeamPickerProps> = ({ isOpen, team, draft, mis
             onKeyDown={e => { if (e.key === 'Enter' && name.trim()) { e.preventDefault(); saveName(); } }}
             aria-label="Team name"
             placeholder="e.g. Frontend team"
-            className="flex-1 min-w-0 bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-900 placeholder-ink-400 ring-1 ring-ink-200 focus:outline-none focus:ring-lav-300"
+            className="flex-1 min-w-0 bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-900 placeholder-ink-400 ring-1 ring-ink-200 focus:outline-none focus:ring-jade-300"
           />
-          <button type="button" onClick={saveName} disabled={!name.trim()} className="px-3 rounded-xl bg-lav-100 text-lav-700 disabled:opacity-50">{naming === 'rename' ? 'Rename' : 'Save team'}</button>
+          <button type="button" onClick={saveName} disabled={!name.trim()} className="px-3 rounded-xl bg-jade-100 text-jade-700 disabled:opacity-50">{naming === 'rename' ? 'Rename' : 'Save team'}</button>
           <button type="button" onClick={() => setNaming(null)} className="px-2 text-ink-500 hover:text-ink-800">Cancel</button>
         </div>
       ) : deleting && team ? (
