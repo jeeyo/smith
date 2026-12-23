@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { MessageArtifact } from '../../shared/types.ts';
 
-// Configure mermaid once, in the app's pastel palette
+// Configure mermaid once, in the app's palette
 try {
   mermaid.initialize({
     startOnLoad: false,
@@ -28,18 +28,19 @@ try {
     securityLevel: 'strict',
     fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif',
     themeVariables: {
-      background: '#FCFBF8',
-      mainBkg: '#ECE7FB',
-      nodeBorder: '#C6B8F1',
-      clusterBkg: '#F7F5F1',
-      clusterBorder: '#E3DFD7',
-      lineColor: '#A29D93',
-      textColor: '#2F2D2A',
-      primaryColor: '#ECE7FB',
-      primaryTextColor: '#2F2D2A',
-      primaryBorderColor: '#C6B8F1',
-      secondaryColor: '#DDF3E5',
-      tertiaryColor: '#DFEEFA'
+      darkMode: true,
+      background: '#000000',
+      mainBkg: '#1D1735',
+      nodeBorder: '#8F78E0',
+      clusterBkg: '#121212',
+      clusterBorder: '#2B2B2B',
+      lineColor: '#8A8A8A',
+      textColor: '#E8E8E8',
+      primaryColor: '#1D1735',
+      primaryTextColor: '#E8E8E8',
+      primaryBorderColor: '#8F78E0',
+      secondaryColor: '#0D2418',
+      tertiaryColor: '#0C2033'
     }
   });
 } catch {}
@@ -210,7 +211,7 @@ export const ArtifactPreview: React.FC<ArtifactPreviewProps> = ({ artifacts }) =
                     srcDoc={activeArtifact.content}
                     src={activeArtifact.content ? undefined : activeArtifact.url}
                     sandbox="allow-scripts allow-forms allow-modals"
-                    className="w-full h-[440px] rounded-lg border border-ink-100 bg-white dark:bg-ink-50 shadow-inner"
+                    className="w-full h-[440px] rounded-lg border border-ink-100 bg-white"
                   />
                 </div>
               ) : (

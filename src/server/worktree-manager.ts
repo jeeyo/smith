@@ -1,10 +1,11 @@
 import path from 'node:path';
 import fs from 'node:fs';
+import os from 'node:os';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { config } from './config.ts';
-import { WorktreeInfo, WorktreeDiffSummary, WorktreeDiffFile } from '../shared/types.ts';
+import { WorktreeInfo, WorktreeDiffSummary, WorktreeDiffFile, ChangedFile } from '../shared/types.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -25,17 +26,44 @@ export function assertSafeRef(ref: string, label: string = 'ref'): string {
   return ref;
 }
 
+/**
+ * Reads `git diff --numstat -z`: "<adds>\t<dels>\t<path>\0", or for a rename
+ * "<adds>\t<dels>\t\0<old>\0<new>\0". Binary files report "-" for both counts.
+ */
+export function parseNumstat(output: string): Array<{ file: string; from?: string; additions: number; deletions: number }> {
+  const changes = [];
+  const fields = output.split('\0');
+  for (let i = 0; i < fields.length; i++) {
+    const [adds, dels, ...rest] = fields[i].split('\t');
+    if (rest.length === 0) continue;
+    const name = rest.join('\t');
+    const counts = { additions: parseInt(adds, 10) || 0, deletions: parseInt(dels, 10) || 0 };
+    changes.push(name ? { file: name, ...counts } : { from: fields[++i], file: fields[++i], ...counts });
+  }
+  return changes;
+}
+
+/** A full object id, which unlike a ref cannot be read as an option or an expression. */
+export function assertObjectId(id: unknown): string {
+  if (typeof id !== 'string' || !/^([0-9a-f]{40}|[0-9a-f]{64})$/.test(id)) {
+    throw new Error(`Invalid git object id: ${JSON.stringify(id)}`);
+  }
+  return id;
+}
+
 export class WorktreeManager {
   private get gitBinary(): string {
     return config.gitPath && fs.existsSync(config.gitPath) ? config.gitPath : 'git';
   }
 
-  private async runGit(args: string[], cwd: string): Promise<{ stdout: string; stderr: string }> {
-    return execFileAsync(this.gitBinary, args, {
+  private async runGit(args: string[], cwd: string, env: Record<string, string> = {}): Promise<{ stdout: string; stderr: string }> {
+    // Paths are read from the output, so git must not escape the ones that are not ASCII.
+    return execFileAsync(this.gitBinary, ['-c', 'core.quotePath=false', ...args], {
       cwd,
       maxBuffer: 10 * 1024 * 1024,
       env: {
         ...process.env,
+        ...env,
         GIT_AUTHOR_NAME: process.env.GIT_AUTHOR_NAME || 'Smith',
         GIT_AUTHOR_EMAIL: process.env.GIT_AUTHOR_EMAIL || 'smith@local',
         GIT_COMMITTER_NAME: process.env.GIT_COMMITTER_NAME || 'Smith',
@@ -83,6 +111,8 @@ export class WorktreeManager {
       fs.mkdirSync(path.dirname(worktreeDir), { recursive: true });
     }
 
+    await this.excludeWorktrees(repoPath);
+
     if (fs.existsSync(worktreeDir)) {
       if (!(await this.isWorktreeRoot(worktreeDir))) {
         throw new Error(`Worktree path already exists and is not a Git worktree: ${worktreeDir}`);
@@ -105,6 +135,24 @@ export class WorktreeManager {
     }
 
     return this.getWorktreeInfo(worktreeDir, branchName, baseBranch);
+  }
+
+  /**
+   * Keeps .worktrees/ out of the user's `git status`, through the repository's own exclude file:
+   * it is not tracked, so nothing shows up in a diff.
+   */
+  private async excludeWorktrees(repoPath: string): Promise<void> {
+    const ignored = await this.runGit(['check-ignore', '-q', '.worktrees/x'], repoPath).then(() => true, () => false);
+    if (ignored) return;
+    try {
+      const { stdout } = await this.runGit(['rev-parse', '--git-path', 'info/exclude'], repoPath);
+      const file = path.resolve(repoPath, stdout.trim());
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : '';
+      fs.appendFileSync(file, `${text && !text.endsWith('\n') ? '\n' : ''}# Smith's session worktrees\n/.worktrees/\n`);
+    } catch (err) {
+      console.warn(`[worktrees] could not exclude .worktrees/ in ${repoPath}:`, err);
+    }
   }
 
   async getWorktreeInfo(worktreePath: string, branch: string, baseBranch: string): Promise<WorktreeInfo> {
@@ -159,34 +207,19 @@ export class WorktreeManager {
       if (!(await this.isWorktreeRoot(worktreePath))) throw new Error('not a git worktree');
       try {
         const res = await this.runGit(
-          ['diff', '--numstat', `${assertSafeRef(baseBranch)}...${assertSafeRef(branch)}`],
+          ['diff', '--numstat', '-z', `${assertSafeRef(baseBranch)}...${assertSafeRef(branch)}`],
           worktreePath
         );
         diffOutput = res.stdout;
       } catch {
-        const res = await this.runGit(['diff', '--numstat', 'HEAD'], worktreePath);
+        const res = await this.runGit(['diff', '--numstat', '-z', 'HEAD'], worktreePath);
         diffOutput = res.stdout;
       }
 
-      if (diffOutput.trim()) {
-        const lines = diffOutput.trim().split('\n');
-        for (const line of lines) {
-          // numstat is tab-separated: "<adds>\t<dels>\t<path>" (binary files report "-").
-          const parts = line.split('\t');
-          if (parts.length >= 3) {
-            const adds = parseInt(parts[0], 10) || 0;
-            const dels = parseInt(parts[1], 10) || 0;
-            const file = parts.slice(2).join('\t');
-            totalAdditions += adds;
-            totalDeletions += dels;
-            files.push({
-              file,
-              additions: adds,
-              deletions: dels,
-              status: dels === 0 ? 'added' : 'modified'
-            });
-          }
-        }
+      for (const { file, from, additions, deletions } of parseNumstat(diffOutput)) {
+        totalAdditions += additions;
+        totalDeletions += deletions;
+        files.push({ file, additions, deletions, status: deletions === 0 && !from ? 'added' : 'modified' });
       }
     } catch {
       // Ignore git command error
@@ -301,6 +334,22 @@ export class WorktreeManager {
     }
   }
 
+  /** True if everything on the branch is in its base already, also after a squash merge, and nothing is uncommitted. */
+  async nothingToMerge(repoPath: string, worktreePath: string, branch: string, baseBranch: string): Promise<boolean> {
+    try {
+      if (!(await this.isWorktreeRoot(worktreePath))) return false;
+      if ((await this.runGit(['status', '--porcelain'], worktreePath)).stdout.trim()) return false;
+      const [merged, base] = await Promise.all([
+        this.runGit(['merge-tree', '--write-tree', assertSafeRef(baseBranch), assertSafeRef(branch)], repoPath),
+        this.runGit(['rev-parse', `${assertSafeRef(baseBranch)}^{tree}`], repoPath)
+      ]);
+      return merged.stdout.trim() === base.stdout.trim();
+    } catch {
+      // A conflict, or a branch that is gone: not something to call merged.
+      return false;
+    }
+  }
+
   async removeWorktree(repoPath: string, worktreePath: string): Promise<boolean> {
     try {
       await this.runGit(['worktree', 'remove', '--force', worktreePath], repoPath);
@@ -342,6 +391,40 @@ export class WorktreeManager {
     return dir;
   }
 
+  /**
+   * Brings the cards merged since into a card's worktree, so a card that waited for another
+   * sees its files. Unfinished work is committed first. Returns the files left in conflict.
+   */
+  async updateCardWorktree(cardWorktree: string, sessionBranch: string, message: string): Promise<string[]> {
+    assertSafeRef(sessionBranch, 'session branch');
+    const inConflict = async () => {
+      const { stdout } = await this.runGit(['diff', '--name-only', '--diff-filter=U', '-z'], cardWorktree);
+      return stdout.split('\0').filter(Boolean);
+    };
+    // An earlier holder left in the middle of resolving; committing now would bury the markers.
+    const unresolved = await inConflict();
+    if (unresolved.length > 0) return unresolved;
+    await this.commitAll(cardWorktree, message);
+    try {
+      await this.runGit(['merge', '--no-edit', '--no-verify', sessionBranch], cardWorktree);
+      return [];
+    } catch (err) {
+      const files = await inConflict();
+      if (files.length === 0) throw err;
+      return files;
+    }
+  }
+
+  /** Files in which a branch adds conflict markers that nobody resolved. */
+  async conflictMarkers(worktreePath: string, baseRef: string): Promise<string[]> {
+    assertSafeRef(baseRef, 'base ref');
+    const { stdout } = await this.runGit(['diff', '-U0', '--no-color', '--no-ext-diff', `${baseRef}...HEAD`], worktreePath);
+    return stdout
+      .split(/^diff --git /m)
+      .filter(part => /^\+<{7} /m.test(part) && /^\+>{7} /m.test(part))
+      .map(part => part.match(/^\+\+\+ b\/(.+?)\t?$/m)?.[1] || 'a file');
+  }
+
   /** Commits everything in a worktree. Returns the HEAD commit, whether or not anything changed. */
   async commitAll(worktreePath: string, message: string): Promise<string> {
     if (!(await this.isWorktreeRoot(worktreePath))) {
@@ -359,14 +442,13 @@ export class WorktreeManager {
   /** Files and line count a branch changes relative to where it left `baseRef`. */
   async diffStat(worktreePath: string, baseRef: string): Promise<{ files: string[]; lines: number }> {
     assertSafeRef(baseRef, 'base ref');
-    const { stdout } = await this.runGit(['diff', '--numstat', `${baseRef}...HEAD`], worktreePath);
+    const { stdout } = await this.runGit(['diff', '--numstat', '-z', `${baseRef}...HEAD`], worktreePath);
     const files: string[] = [];
     let lines = 0;
-    for (const line of stdout.split('\n')) {
-      const parts = line.split('\t');
-      if (parts.length < 3) continue;
-      lines += (parseInt(parts[0], 10) || 0) + (parseInt(parts[1], 10) || 0);
-      files.push(parts.slice(2).join('\t'));
+    for (const change of parseNumstat(stdout)) {
+      lines += change.additions + change.deletions;
+      // A rename touches both names, and both must be in the card's scope.
+      files.push(...(change.from ? [change.from, change.file] : [change.file]));
     }
     return { files, lines };
   }
@@ -447,6 +529,89 @@ export class WorktreeManager {
       }
     }
     return hash.digest('hex');
+  }
+
+  // ---- Reading changes ---------------------------------------------------------------------
+
+  /**
+   * Saves the files of a worktree, uncommitted and untracked ones included, as a git tree and
+   * returns its id. It works on a copy of the index, so the worktree does not notice.
+   */
+  async snapshot(worktreePath: string): Promise<string> {
+    if (!(await this.isWorktreeRoot(worktreePath))) throw new Error(`${worktreePath} is not a git worktree`);
+    const { stdout } = await this.runGit(['rev-parse', '--git-path', 'index'], worktreePath);
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'smith-index-'));
+    try {
+      const index = path.join(tmp, 'index');
+      // Starting from the real index spares git from reading every unchanged file again.
+      const real = path.resolve(worktreePath, stdout.trim());
+      if (fs.existsSync(real)) fs.copyFileSync(real, index);
+      const env = { GIT_INDEX_FILE: index };
+      await this.runGit(['add', '-A'], worktreePath, env);
+      return (await this.runGit(['write-tree'], worktreePath, env)).stdout.trim();
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+
+  /** The commit at which a worktree's branch left `baseRef`. */
+  async forkPoint(worktreePath: string, baseRef: string): Promise<string> {
+    const { stdout } = await this.runGit(['merge-base', assertSafeRef(baseRef, 'base ref'), 'HEAD'], worktreePath);
+    return stdout.trim();
+  }
+
+  /** The files that differ between two trees or commits. */
+  async changedFiles(worktreePath: string, from: string, to: string): Promise<ChangedFile[]> {
+    const range = ['-M', '-z', assertObjectId(from), assertObjectId(to), '--'];
+    const [{ stdout: counts }, { stdout: names }] = await Promise.all([
+      this.runGit(['diff', '--no-ext-diff', '--numstat', ...range], worktreePath),
+      this.runGit(['diff', '--no-ext-diff', '--name-status', ...range], worktreePath)
+    ]);
+    // "<status>\0<path>\0", or for a rename "R<score>\0<old>\0<new>\0".
+    const status = new Map<string, ChangedFile['status']>();
+    const fields = names.split('\0').filter(Boolean);
+    for (let i = 0; i < fields.length; i += 2) {
+      const letter = fields[i][0];
+      if (letter === 'R') i++;
+      status.set(fields[i + 1], letter === 'A' ? 'added' : letter === 'D' ? 'deleted' : letter === 'R' ? 'renamed' : 'modified');
+    }
+    return parseNumstat(counts).map(({ file, from: oldFile, additions, deletions }) => ({
+      file,
+      ...(oldFile ? { oldFile } : {}),
+      status: status.get(file) || 'modified',
+      additions,
+      deletions
+    }));
+  }
+
+  /** The diff of one file between two trees; `oldFile` is its former name if it was renamed. */
+  async filePatch(worktreePath: string, from: string, to: string, file: string, oldFile?: string): Promise<string> {
+    const { stdout } = await this.runGit(
+      ['--literal-pathspecs', 'diff', '--no-color', '--no-ext-diff', '-M', assertObjectId(from), assertObjectId(to), '--', ...(oldFile ? [oldFile] : []), file],
+      worktreePath
+    );
+    return stdout;
+  }
+
+  /** The Markdown files in a tree. */
+  async markdownFiles(worktreePath: string, tree: string): Promise<string[]> {
+    const { stdout } = await this.runGit(['ls-tree', '-r', '-z', '--name-only', '--full-tree', assertObjectId(tree)], worktreePath);
+    return stdout.split('\0').filter(f => /\.(md|mdx|markdown)$/i.test(f));
+  }
+
+  /** Every file in the worktree that git does not ignore. */
+  async files(worktreePath: string): Promise<string[]> {
+    const list = async (...args: string[]) => (await this.runGit(['ls-files', '-z', ...args], worktreePath)).stdout.split('\0').filter(Boolean);
+    const [present, deleted] = await Promise.all([list('--cached', '--others', '--exclude-standard'), list('--deleted')]);
+    const gone = new Set(deleted);
+    return Array.from(new Set(present)).filter(f => !gone.has(f)).sort();
+  }
+
+  /** A file's text in a tree, or undefined if it is not there. A tree holds nothing outside the repository. */
+  async fileAt(worktreePath: string, tree: string, file: string): Promise<string | undefined> {
+    const { stdout: entry } = await this.runGit(['--literal-pathspecs', 'ls-tree', '--full-tree', '-z', assertObjectId(tree), '--', file], worktreePath);
+    const blob = entry.match(/^\d+ blob ([0-9a-f]+)\t/)?.[1];
+    return blob ? (await this.runGit(['cat-file', 'blob', blob], worktreePath)).stdout : undefined;
   }
 
   private lobbyDir(repoPath: string, sessionBranch: string, peerId: string): string {

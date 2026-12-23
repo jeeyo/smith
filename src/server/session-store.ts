@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.ts';
+import { globalSkills } from './catalog.ts';
 import { Session } from '../shared/types.ts';
 
 /**
@@ -46,11 +47,13 @@ class SessionStore {
       reviewMode: data.reviewMode || 'normal',
       specPath: data.specPath,
       customizations: {
-        plugins: data.customizations?.plugins || [],
-        skills: data.customizations?.skills || [],
+        off: data.customizations?.off,
+        // The skills Smith used to ship are gone; an unknown one would block every later save.
+        skills: (data.customizations?.skills || []).filter((id: string) => globalSkills.has(id)),
         mcpServers: data.customizations?.mcpServers || {},
         targets: data.customizations?.targets || {}
       },
+      startedBy: data.startedBy,
       createdAt: data.createdAt || Date.now(),
       updatedAt: data.updatedAt || Date.now()
     };

@@ -1,9 +1,10 @@
-import { Router } from 'express';
+import { Request, Response, Router } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getSession } from '../session-store.ts';
 import { worktreeManager } from '../worktree-manager.ts';
-import { ArtifactType, MessageArtifact } from '../../shared/types.ts';
+import { scheduler } from '../scheduler.ts';
+import { ArtifactType, ChangeSet, MessageArtifact, Session } from '../../shared/types.ts';
 
 export const worktreeRouter = Router();
 
@@ -75,6 +76,78 @@ worktreeRouter.get('/sessions/:id/worktree/summary', async (req, res) => {
 
   res.json(summary);
 });
+
+/** Runs a handler that reads the session's git worktree, and reports its failures as JSON. */
+const reading = (handler: (session: Session, query: Record<string, string | undefined>) => Promise<{ status?: number; body: unknown }>) =>
+  async (req: Request, res: Response) => {
+    const session = getSession(String(req.params.id));
+    if (!session) return res.status(404).json({ error: 'Session not found' });
+    if (!(await worktreeManager.isWorktreeRoot(session.worktree.path))) {
+      return res.status(409).json({ error: 'This session has no git worktree to read.' });
+    }
+    // A repeated parameter arrives as an array; only plain values are meant here.
+    const query = Object.fromEntries(Object.entries(req.query).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
+    try {
+      const { status = 200, body } = await handler(session, query);
+      res.status(status).json(body);
+    } catch (err: any) {
+      const invalid = /^Invalid git/.test(err.message);
+      res.status(invalid ? 400 : 500).json({ error: invalid ? err.message : String(err.stderr || err.message).trim() });
+    }
+  };
+
+/**
+ * Changed files, by set: the session branch since it left its base (uncommitted files
+ * included), or with ?turn= what that turn did, one set per card.
+ */
+worktreeRouter.get('/sessions/:id/worktree/changes', reading(async (session, { turn }) => {
+  const dir = session.worktree.path;
+  let ranges: Array<Omit<ChangeSet, 'files'>>;
+  if (turn) {
+    const record = scheduler.recentTurns(session.id).find(t => t.id === turn);
+    if (!record) return { status: 404, body: { error: 'That turn is no longer remembered.' } };
+    ranges = record.changes || [];
+  } else {
+    ranges = [{ from: await worktreeManager.forkPoint(dir, session.worktree.baseBranch), to: await worktreeManager.snapshot(dir) }];
+  }
+  let sets: ChangeSet[];
+  try {
+    sets = await Promise.all(ranges.map(async range => ({ ...range, files: await worktreeManager.changedFiles(dir, range.from, range.to) })));
+  } catch (err: any) {
+    // Nothing refers to the trees of a turn, so Git clears them away after some weeks.
+    if (turn && /bad object|not a valid object|not a tree object/i.test(String(err.stderr || err.message))) return { status: 410, body: { error: 'Git has cleaned up the files of that turn.' } };
+    throw err;
+  }
+  return { body: { sets } };
+}));
+
+/** The diff of one file between two trees that /worktree/changes named. */
+worktreeRouter.get('/sessions/:id/worktree/changes/patch', reading(async (session, { from, to, path: file, old }) => {
+  if (!file) return { status: 400, body: { error: 'path query parameter is required' } };
+  return { body: { patch: await worktreeManager.filePatch(session.worktree.path, from!, to!, file, old) } };
+}));
+
+const MAX_TEXT = 1_000_000;
+
+/** Every file of the session's worktree, for finding one by its name. */
+worktreeRouter.get('/sessions/:id/worktree/files', reading(async session => ({ body: { files: await worktreeManager.files(session.worktree.path) } })));
+
+/** The Markdown files on the session branch or, with ?path=, the text of any file, now or in tree ?at=. */
+worktreeRouter.get('/sessions/:id/worktree/markdown', reading(async (session, { path: file, at }) => {
+  const dir = session.worktree.path;
+  const tree = at || (await worktreeManager.snapshot(dir));
+  if (!file) return { body: { files: await worktreeManager.markdownFiles(dir, tree) } };
+  let content: string | undefined;
+  try {
+    content = await worktreeManager.fileAt(dir, tree, file);
+  } catch (err: any) {
+    if (err.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') throw err;
+    return { status: 413, body: { error: 'This file is too large to show here.' } };
+  }
+  if (content && content.length > MAX_TEXT) return { status: 413, body: { error: 'This file is too large to show here.' } };
+  if (content?.includes('\0')) return { status: 415, body: { error: 'This is not a text file.' } };
+  return content === undefined ? { status: 404, body: { error: `${file} does not exist here.` } } : { body: { path: file, content } };
+}));
 
 /**
  * Serves or downloads a file from the session's worktree with proper Content-Type & security traversal checks.

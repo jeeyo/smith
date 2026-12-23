@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { config } from '../src/server/config.ts';
+import { runCli } from '../src/server/process-utils.ts';
 import { OpencodeAdapter } from '../src/server/adapters/opencode.adapter.ts';
 import { ClaudeAdapter } from '../src/server/adapters/claude.adapter.ts';
 import { CodexAdapter } from '../src/server/adapters/codex.adapter.ts';
@@ -85,7 +86,7 @@ describe('MCP handshake', () => {
 
     const list = await rpc(token, { jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const names = list.body.result.tools.map((t: any) => t.name);
-    expect(names).toHaveLength(14);
+    expect(names).toHaveLength(15);
     for (const tool of list.body.result.tools) {
       expect(tool.inputSchema.type).toBe('object');
       expect(tool.description.length).toBeGreaterThan(10);
@@ -103,6 +104,13 @@ describe('MCP handshake', () => {
 
     revokeTurnToken(token);
     expect((await rpc(token, { jsonrpc: '2.0', id: 5, method: 'tools/list' })).status).toBe(401);
+  });
+});
+
+describe('CLI output', () => {
+  it('is kept without colour codes', async () => {
+    const res = await runCli(process.execPath, ['-e', 'console.error("\\x1b[91m\\x1b[1mError: \\x1b[0mModel unavailable")']);
+    expect(res.stderr).toBe('Error: Model unavailable\n');
   });
 });
 
@@ -251,7 +259,7 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false
 });
 
 describe('HTTP MCP configuration across harnesses', () => {
-  it('attaches public Smith and third-party HTTP tools in all three native config formats', async () => {
+  it('attaches the management server and third-party HTTP tools in all three native config formats', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'smith-http-adapters-'));
     const binary = path.join(dir, 'capture');
     fs.writeFileSync(binary, `#!${process.execPath}
@@ -263,7 +271,7 @@ console.log(JSON.stringify({ args, config: configIndex >= 0 ? JSON.parse(fs.read
 `, { mode: 0o700 });
     const previous = { ...config.agentBinaries };
     config.agentBinaries = { claude: binary, codex: binary, opencode: binary };
-    const turn = { cwd: dir, model: 'test', prompt: 'Use Smith tools.', timeoutMs: 5000, mcp: { name: 'smith' as const, token: '', url: 'http://127.0.0.1:4100/mcp' }, extraMcpServers: [{ id: 'remote', transport: 'http' as const, command: '', args: [], url: 'http://127.0.0.1:4100/proxy', headers: { 'X-Test': 'private-test-value' } }] };
+    const turn = { cwd: dir, model: 'test', prompt: 'Use the tools.', timeoutMs: 5000, mcp: { token: 't', url: 'http://127.0.0.1:4100/mcp/board' }, extraMcpServers: [{ id: 'smith', transport: 'http' as const, command: '', args: [], url: 'http://127.0.0.1:4100/mcp' }, { id: 'remote', transport: 'http' as const, command: '', args: [], url: 'http://127.0.0.1:4100/proxy', headers: { 'X-Test': 'private-test-value' } }] };
     try {
       const claude = JSON.parse((await new ClaudeAdapter().runTurn(turn)).text);
       expect(claude.config.mcpServers.smith.headers).toEqual({}); expect(claude.config.mcpServers.remote.type).toBe('http');

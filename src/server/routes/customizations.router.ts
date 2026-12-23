@@ -6,7 +6,6 @@ import {
   addSkill,
   customizationProblems,
   globalMCPs,
-  globalPlugins,
   globalSkills,
   maskCustomizations,
   maskServer,
@@ -15,6 +14,7 @@ import {
 } from '../catalog.ts';
 import { CustomMCPServer, SessionCustomizations, Skill } from '../../shared/types.ts';
 
+import { parseCliOff } from '../cli-tools.ts';
 import { installSkill } from '../skill-import.ts';
 
 export const customizationsRouter = Router();
@@ -26,8 +26,7 @@ customizationsRouter.post('/customizations/skills/install', async (req, res) => 
 customizationsRouter.get('/customizations', (_req, res) => {
   res.json({
     skills: Array.from(globalSkills.values()),
-    mcpServers: Array.from(globalMCPs.values()).map(maskServer),
-    plugins: Array.from(globalPlugins.values())
+    mcpServers: Array.from(globalMCPs.values()).map(maskServer)
   });
 });
 
@@ -38,7 +37,7 @@ customizationsRouter.get('/sessions/:id/customizations', (req, res) => {
 });
 
 /**
- * Replaces the session's skills, servers, plugins and worker targets. Changes apply from each
+ * Replaces what is off in the CLIs, and the skills, servers and worker targets added in Smith. Changes apply from each
  * worker's next turn. A server that is on but missing an input is refused, with what is
  * missing, so nothing silently fails to start later.
  */
@@ -50,10 +49,16 @@ customizationsRouter.put('/sessions/:id/customizations', (req, res) => {
   const current = session.customizations;
   const next: SessionCustomizations = {
     skills: Array.isArray(body.skills) ? body.skills.map(String) : current.skills,
-    plugins: Array.isArray(body.plugins) ? body.plugins.map(String) : current.plugins,
+    off: current.off,
     mcpServers: current.mcpServers,
     targets: current.targets
   };
+
+  try {
+    if (body.off !== undefined) next.off = parseCliOff(body.off);
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
+  }
 
   if (body.mcpServers && typeof body.mcpServers === 'object') {
     const servers: Record<string, CustomMCPServer> = {};
@@ -74,7 +79,7 @@ customizationsRouter.put('/sessions/:id/customizations', (req, res) => {
     const workers = new Set(Object.keys(session.agents));
     const targets: Record<string, string[]> = {};
     for (const [key, list] of Object.entries(body.targets)) {
-      if (!/^(skill|mcp|plugin):/.test(key) || !Array.isArray(list)) continue;
+      if (!/^(skill|mcp):/.test(key) || !Array.isArray(list)) continue;
       const valid = list.map(String).filter(w => workers.has(w));
       if (valid.length > 0) targets[key] = valid;
     }

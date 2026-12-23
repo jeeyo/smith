@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { X, Plus, Trash2, Users, ShieldCheck } from 'lucide-react';
-import { AgentHealthStatus, DiscoveredModel, SessionCreateInput } from '../../shared/types.ts';
+import { X, Plus, Trash2, Users, ShieldCheck, Sliders } from 'lucide-react';
+import { AgentHealthStatus, CliOff, DiscoveredModel, SessionCreateInput, TeamPreset } from '../../shared/types.ts';
 import { HarnessId, ReviewMode, Tier } from '../../shared/board.ts';
+import { missingPicks, offExcept, picksFrom } from '../../shared/team-presets.ts';
+import { CliToolPicker, useCliTools } from './CliToolPicker.tsx';
+import { TeamPicker } from './TeamPicker.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 
 export interface WorkerSlot {
@@ -107,6 +110,23 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
     return () => { clearTimeout(timer); abort.abort(); };
   }, [isOpen, repoPath]);
 
+  // The CLIs are asked once the path is known to be a repository. Everything starts unpicked,
+  // except what the chosen team uses.
+  const [team, setTeam] = useState<TeamPreset | null>(null);
+  const [off, setOff] = useState<CliOff>({});
+  const isRepo = isOpen && !branchesLoading && !branchError && branches.length > 0;
+  const cliTools = useCliTools(isRepo ? repoPath.trim() : '', workers.map(w => w.agentId));
+  useEffect(() => setOff({}), [isOpen, repoPath]);
+  useEffect(() => setOff(prev => offExcept(team?.tools || {}, cliTools.clis, prev)), [cliTools.clis, team]);
+
+  const selectTeam = (next: TeamPreset | null, fill: boolean) => {
+    setTeam(next);
+    if (!next || !fill) return;
+    setWorkers(next.agents.map(a => ({ ...a, key: newKey(), tierPinned: true })));
+    setReviewMode(next.reviewMode);
+    setOff({});
+  };
+
   if (!isOpen) return null;
 
   const updateWorker = (key: string, patch: Partial<WorkerSlot>) => {
@@ -127,6 +147,15 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
     setWorkers(prev => [...prev, { key: newKey(), agentId: harness, model, tier: suggestTier(model) }]);
   };
 
+  const complete = workers.filter(w => w.model.trim());
+  const draft = complete.length > 0 && isRepo && !cliTools.loading && cliTools.clis.length > 0
+    ? {
+        agents: complete.map(w => ({ agentId: w.agentId, model: w.model.trim(), tier: w.tier })),
+        reviewMode,
+        tools: picksFrom(off, cliTools.clis, complete.map(w => w.agentId), team?.tools)
+      }
+    : null;
+
   const handleCreate = async () => {
     if (isCreating) return;
     if (!name.trim()) return setError('Give the session a name.');
@@ -134,6 +163,7 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
     if (branchesLoading || !baseBranch || branchError) return setError(branchError || 'Choose a repository and an existing base branch.');
     const valid = workers.filter(w => w.model.trim());
     if (valid.length === 0) return setError('Add at least one worker with a model.');
+    if (cliTools.loading) return setError('Still asking your agent CLIs for their MCP servers and skills. Try again in a moment.');
     setError('');
     setIsCreating(true);
     try {
@@ -142,6 +172,7 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
         repoPath: repoPath.trim(),
         baseBranch: baseBranch.trim() || 'main',
         reviewMode,
+        off: Object.fromEntries(Object.entries(off).filter(([cli]) => valid.some(w => w.agentId === cli))),
         agents: valid.map(w => ({ agentId: w.agentId, model: w.model.trim(), tier: w.tier }))
       });
       if (complaint) {
@@ -150,6 +181,7 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
       }
       setName('');
       setWorkers([]);
+      setTeam(null);
       onClose();
     } catch {
       setError('Could not create the session. Please try again.');
@@ -159,10 +191,10 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
   };
 
   const inputClass =
-    'w-full bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-900 placeholder-ink-400 ring-1 ring-transparent focus:outline-none focus:ring-lav-300 focus:bg-ink-0 transition';
+    'w-full bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-900 placeholder-ink-400 ring-1 ring-ink-200 focus:outline-none focus:ring-lav-300 focus:bg-ink-0 transition';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink-900/20 backdrop-blur-[2px] p-3 sm:p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-[2px] p-3 sm:p-4">
       <div role="dialog" aria-modal="true" aria-labelledby="new-session-title" aria-busy={isCreating} className="bg-ink-0 rounded-2xl w-full max-w-xl max-h-[92dvh] flex flex-col text-ink-900 shadow-float">
         <div className="px-5 sm:px-6 pt-5 sm:pt-6 pb-2 flex items-start justify-between">
           <div>
@@ -199,6 +231,8 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
             </div>
             {branchError && <p role="alert" className="text-rose-700">{branchError}</p>}
 
+            <TeamPicker isOpen={isOpen} team={team} draft={draft} missing={team && !cliTools.loading ? missingPicks(team.tools, cliTools.clis) : []} onSelect={selectTeam} />
+
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <span className="font-medium text-ink-800 flex items-center gap-1.5">
@@ -217,7 +251,7 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
                   const state = harnessState(w.agentId);
                   return (
                     <div key={w.key} className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 p-1.5 rounded-xl bg-ink-50">
-                      <span className="w-6 text-center text-ink-300 font-mono">{i + 1}</span>
+                      <span className="w-6 text-center text-ink-400 font-mono">{i + 1}</span>
                       <select
                         value={w.agentId}
                         onChange={e => updateWorker(w.key, { agentId: e.target.value as HarnessId })}
@@ -264,7 +298,7 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
                       <button
                         onClick={() => setWorkers(prev => prev.filter(x => x.key !== w.key))}
                         title="Remove worker"
-                        className="p-1.5 rounded-lg text-ink-300 hover:text-rose-600 hover:bg-rose-50"
+                        className="p-1.5 rounded-lg text-ink-400 hover:text-rose-600 hover:bg-rose-50"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -274,6 +308,16 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
                 })}
                 {workers.length === 0 && <div className="text-ink-500 py-2">No workers yet.</div>}
               </div>
+            </div>
+
+            <div>
+              <span className="font-medium text-ink-800 flex items-center gap-1.5 mb-1.5">
+                <Sliders className="w-3.5 h-3.5 text-ink-400" /> MCP servers and skills
+              </span>
+              <p className="text-[11px] text-ink-500 mb-2">What your agent CLIs have configured. Pick what this session needs; its workers go without the rest. You can change this later.</p>
+              {isRepo && workers.length > 0
+                ? <CliToolPicker {...cliTools} off={off} onChange={setOff} />
+                : <p className="text-ink-500">Choose a repository and a worker first.</p>}
             </div>
 
             <div>

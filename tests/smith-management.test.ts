@@ -9,7 +9,6 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { app, server } from '../src/server/index.ts';
 import { config } from '../src/server/config.ts';
 import { scheduler } from '../src/server/scheduler.ts';
-import { smithAssistant } from '../src/server/smith-assistant.ts';
 import { globalSkills, resolveFor, SECRET_MASK } from '../src/server/catalog.ts';
 import { oauthMcpFixture } from './fixtures/oauth-mcp.ts';
 
@@ -64,7 +63,7 @@ describe('stateless public Smith MCP and workspace selectors', () => {
     try {
       const names = (await worker.listTools()).tools.map(t => t.name);
       expect(names).toEqual(expect.arrayContaining(['board_read', 'session_get', 'worktree_diff']));
-      for (const name of ['card_answer', 'session_delete', 'session_workers_set', 'worktree_merge', 'worktree_discard', 'goal_send']) {
+      for (const name of ['card_answer', 'session_delete', 'session_workers_set', 'worktree_merge', 'worktree_discard', 'goal_send', 'task_assign', 'task_send', 'team_save']) {
         expect(names).not.toContain(name);
       }
       const denied = await worker.callTool({ name: 'card_answer', arguments: { sessionId: 'x', cardId: 'c1', answer: 'yes' } });
@@ -152,35 +151,5 @@ describe('third-party HTTP MCP with OAuth', () => {
     const added = await tool('mcp_add', { server: { id: `static-${process.pid}`, name: 'Static headers', transport: 'http', url: `${fixture.base}/mcp`, headers: { Authorization: 'test-secret' } } });
     expect(added.headers.Authorization).toBe(SECRET_MASK);
     for (const id of ['__proto__', 'constructor', 'smith', 'board']) expect((await client.callTool({ name: 'mcp_add', arguments: { server: { id, name: id, transport: 'stdio', command: 'node' } } })).isError).toBe(true);
-  });
-});
-
-describe('Ask Smith management conversation', () => {
-  it('executes tools and carries a created session into the follow-up skill install', async () => {
-    const original = smithAssistant.runner; let count = 0;
-    smithAssistant.runner = async (_harness, turn) => {
-      expect(turn.mcp.name).toBe('smith'); expect(turn.mcp.token).toBe('');
-      const attached = new Client({ name: 'assistant-test', version: '1' });
-      await attached.connect(new StreamableHTTPClientTransport(new URL(turn.mcp.url)));
-      try {
-        if (count++ === 0) {
-          const created = parse(await attached.callTool({ name: 'session_create', arguments: { name: 'From prompt', repoPath: repo, baseBranch: 'feature/review', agents: [{ agentId: 'claude', model: 'sonnet' }, { agentId: 'claude', model: 'sonnet' }, { agentId: 'codex', model: 'gpt-6.1-sol' }] } }));
-          sessions.push(created.id); return { ok: true, text: '**Created** the requested three-worker session.' };
-        }
-        expect(turn.prompt).toContain('Current session: smith-');
-        const installed = await attached.callTool({ name: 'skill_install', arguments: { source: skillDir } }); expect(installed.isError).not.toBe(true);
-        return { ok: true, text: 'Installed the skill in this session.' };
-      } finally { await attached.close(); }
-    };
-    const wait = async (id: string) => {
-      for (let i = 0; i < 100; i++) { const chat = smithAssistant.get(id); if (!chat.running) return chat; await new Promise(r => setTimeout(r, 20)); }
-      throw new Error('Assistant did not finish.');
-    };
-    try {
-      const first = await request(app).post('/api/v1/assistant/messages').send({ message: `start a session on feature/review branch in this folder ${repo} with 2 claude sonnets and 1 gpt 6.1 sol` });
-      expect(first.status).toBe(202); const completed = await wait(first.body.id); expect(completed.error).toBeUndefined(); expect(completed.actions).toContain('session_create');
-      const next = await request(app).post('/api/v1/assistant/messages').send({ chatId: completed.id, message: `install this skill ${skillDir} to this session` });
-      expect(next.status).toBe(202); const installed = await wait(completed.id); expect(installed.actions).toContain('skill_install'); expect(installed.sessionId).toBe(completed.sessionId);
-    } finally { smithAssistant.runner = original; }
   });
 });

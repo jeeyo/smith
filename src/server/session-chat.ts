@@ -32,11 +32,15 @@ class SessionChat extends EventEmitter {
           .filter(m => m && typeof m.content === 'string')
           .map(m => ({
             id: String(m.id),
-            sender: m.sender === 'user' ? 'user' : 'board',
+            sender: m.sender === 'user' || m.sender === 'agent' ? m.sender : 'board',
             kind: m.kind,
             content: m.content,
             timestamp: m.timestamp || Date.now(),
             cardId: m.cardId,
+            to: m.to,
+            peer: m.peer,
+            replyTo: m.replyTo,
+            planRevision: m.planRevision,
             diffSummary: m.diffSummary,
             artifacts: m.artifacts
           }));
@@ -56,13 +60,32 @@ class SessionChat extends EventEmitter {
     };
     const list = this.history(sessionId);
     list.push(full);
+    this.save(sessionId);
+    this.emit('message', { sessionId, message: full });
+    return full;
+  }
+
+  private save(sessionId: string) {
     try {
-      fs.writeFileSync(path.join(this.dir, `${sessionId}.json`), JSON.stringify(list, null, 2), 'utf-8');
+      fs.writeFileSync(path.join(this.dir, `${sessionId}.json`), JSON.stringify(this.history(sessionId), null, 2), 'utf-8');
     } catch (err) {
       console.error(`Failed to persist chat for ${sessionId}:`, err);
     }
-    this.emit('message', { sessionId, message: full });
-    return full;
+  }
+
+  /** Hands a message already posted to workers, who then owe it an answer. */
+  address(sessionId: string, messageId: string, to: string[]) {
+    const message = this.history(sessionId).find(m => m.id === messageId);
+    if (!message) return;
+    message.to = to;
+    this.save(sessionId);
+  }
+
+  /** Messages the user addressed to a worker that it has not answered, oldest first. */
+  unanswered(sessionId: string, peer: string): GoalChatMessage[] {
+    const list = this.history(sessionId);
+    const settled = new Set(list.filter(m => m.peer === peer).flatMap(m => m.replyTo || []));
+    return list.filter(m => m.to?.includes(peer) && !settled.has(m.id));
   }
 
   forget(sessionId: string) {

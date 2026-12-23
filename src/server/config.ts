@@ -36,7 +36,9 @@ const extraPathDirs = [
   path.join(homeDir, '.bun', 'bin'),
   path.join(homeDir, '.npm-global', 'bin'),
   '/opt/homebrew/bin',
-  '/usr/local/bin'
+  '/usr/local/bin',
+  // The desktop apps of OpenAI bring the Codex CLI along without putting it on PATH.
+  ...['ChatGPT', 'Codex'].flatMap(app => ['/Applications', path.join(homeDir, 'Applications')].map(dir => path.join(dir, `${app}.app`, 'Contents', 'Resources', 'codex-cli', 'bin')))
 ];
 {
   const current = (process.env.PATH || '').split(path.delimiter).filter(Boolean);

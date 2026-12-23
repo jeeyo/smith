@@ -47,6 +47,7 @@ type Actor = PeerId | 'board' | 'user' | 'spec';
 
 const RESOLVED: CardState[] = ['done', 'cancelled'];
 const MAX_NOTE_CHARS = 2000;
+const NO_REVIEWER = 'Not reviewed: no worker other than its author can run right now.';
 const MAX_SUMMARY_CHARS = 600;
 
 // ---------------------------------------------------------------------------------------
@@ -54,74 +55,105 @@ const MAX_SUMMARY_CHARS = 600;
 // ---------------------------------------------------------------------------------------
 
 function normalizeScope(pattern: string): string {
-  return pattern.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+  // macOS and typed text may spell the same accented name differently.
+  const p = pattern.trim().normalize('NFC').replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+  return p === '.' ? '*' : p;
 }
 
-function isEverything(pattern: string): boolean {
-  return pattern === '*' || pattern === '**' || pattern === '**/*' || pattern === '';
-}
+/** The most alternatives one pattern may stand for, so a pathological one cannot stall the server. */
+const MAX_ALTERNATIVES = 64;
 
-/** A trailing "/*" is read as "everything under this directory", which is what authors mean by it. */
-function subtreeBase(pattern: string): string | null {
-  const m = pattern.match(/^([^*?]+)\/\*{1,2}(\/\*)?$/);
-  return m ? m[1] : null;
-}
-
-function globToRegExp(pattern: string): RegExp {
-  let out = '';
-  for (let i = 0; i < pattern.length; i++) {
-    const ch = pattern[i];
-    if (ch === '*') {
-      if (pattern[i + 1] === '*') {
-        out += '.*';
-        i++;
-        if (pattern[i + 1] === '/') i++;
-      } else {
-        out += '[^/]*';
-      }
-    } else if (ch === '?') {
-      out += '[^/]';
-    } else {
-      out += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+/** "src/*.{ts,tsx}" → "src/*.ts", "src/*.tsx". Braces without a comma are part of the name. */
+function expandBraces(pattern: string): string[] {
+  let done: string[] = [];
+  let open = [pattern];
+  while (open.length > 0 && done.length + open.length <= MAX_ALTERNATIVES) {
+    const next: string[] = [];
+    for (const p of open) {
+      const m = p.match(/^(.*?)\{([^{}]*,[^{}]*)\}(.*)$/);
+      if (m) next.push(...m[2].split(',').map(option => m[1] + option.trim() + m[3]));
+      else done.push(p);
     }
+    open = next;
   }
-  return new RegExp(`^${out}$`);
+  return done.concat(open);
 }
 
-/** True when `file` (repo-relative) is covered by at least one scope pattern. */
-export function matchesScope(file: string, scope: string[]): boolean {
-  const f = normalizeScope(file);
-  return scope.some(raw => {
-    const p = normalizeScope(raw);
-    if (isEverything(p)) return true;
-    const base = subtreeBase(p);
-    if (base !== null) return f === base || f.startsWith(base + '/');
-    if (!/[*?]/.test(p)) return f === p || f.startsWith(p + '/');
-    return globToRegExp(p).test(f);
+/** Splits "**" inside a name, as in "src/**.ts", into alternatives where it is a segment of its own. */
+function expandSegment(segment: string): string[][] {
+  const at = segment === '**' ? -1 : segment.indexOf('**');
+  if (at < 0) return [[segment]];
+  const before = segment.slice(0, at);
+  const after = segment.slice(at).replace(/^\*+/, '');
+  return expandSegment(`*${after}`).flatMap(rest => [
+    [before + rest[0], ...rest.slice(1)],
+    [`${before}*`, '**', ...rest]
+  ]).slice(0, MAX_ALTERNATIVES);
+}
+
+/**
+ * A scope pattern as lists of path segments, any of which may match. "**" stands for any number
+ * of segments; "*" and "?" match within one. A plain path covers itself and everything under it,
+ * and so does one ending in "/*", which is what authors mean by it.
+ */
+function scopePaths(pattern: string): string[][] {
+  return expandBraces(normalizeScope(pattern)).flatMap(p => {
+    if (['', '*', '**', '**/*'].includes(p)) return [['**']];
+    const subtree = p.match(/^([^*?]+)\/\*{1,2}(\/\*)?$/);
+    if (subtree) return [[...subtree[1].split('/'), '**']];
+    const segments = p.split('/');
+    if (!/[*?]/.test(p)) return [[...segments, '**']];
+    return segments.reduce<string[][]>(
+      (paths, segment) => paths.flatMap(path => expandSegment(segment).map(s => [...path, ...s])).slice(0, MAX_ALTERNATIVES),
+      [[]]
+    );
   });
 }
 
-function patternsOverlap(a: string, b: string): boolean {
-  const p1 = normalizeScope(a);
-  const p2 = normalizeScope(b);
-  if (isEverything(p1) || isEverything(p2)) return true;
-  const lit1 = !/[*?]/.test(p1);
-  const lit2 = !/[*?]/.test(p2);
-  if (lit1 && lit2) {
-    return p1 === p2 || p1.startsWith(p2 + '/') || p2.startsWith(p1 + '/');
+/**
+ * Whether two sequences of tokens, each possibly holding wildcards that stand for any number of
+ * tokens, can describe the same thing.
+ */
+function intersects<T>(a: ArrayLike<T>, b: ArrayLike<T>, isWildcard: (t: T) => boolean, same: (x: T, y: T) => boolean): boolean {
+  // reachable[j]: the tokens of `a` read so far can equal the first j tokens of `b`.
+  let reachable = [true];
+  for (let j = 0; j < b.length; j++) reachable[j + 1] = reachable[j] && isWildcard(b[j]);
+  for (let i = 0; i < a.length; i++) {
+    const wild = isWildcard(a[i]);
+    const next = [reachable[0] && wild];
+    for (let j = 0; j < b.length; j++) {
+      // A wildcard stands for nothing, or takes in one more token of the other side.
+      next[j + 1] = wild || isWildcard(b[j]) ? next[j] || reachable[j + 1] : reachable[j] && same(a[i], b[j]);
+    }
+    reachable = next;
   }
-  if (lit1) return matchesScope(p1, [p2]) || staticPrefix(p2).startsWith(p1 + '/');
-  if (lit2) return matchesScope(p2, [p1]) || staticPrefix(p1).startsWith(p2 + '/');
-  // Two globs: compare the fixed part before the first wildcard. This errs towards reporting
-  // an overlap, which only costs a rejected claim.
-  const s1 = staticPrefix(p1);
-  const s2 = staticPrefix(p2);
-  return s1.startsWith(s2) || s2.startsWith(s1);
+  return reachable[b.length];
 }
 
-function staticPrefix(pattern: string): string {
-  const idx = pattern.search(/[*?]/);
-  return idx === -1 ? pattern : pattern.slice(0, idx);
+const namesIntersect = (a: string, b: string) => intersects(a, b, c => c === '*', (x, y) => x === y || x === '?' || y === '?');
+const pathsIntersect = (a: string[], b: string[]) => intersects(a, b, s => s === '**', namesIntersect);
+
+/** True when `file` (repo-relative) is covered by at least one scope pattern. */
+export function matchesScope(file: string, scope: string[]): boolean {
+  const path = normalizeScope(file).split('/');
+  return scope.some(pattern => scopePaths(pattern).some(p => pathsIntersect(path, p)));
+}
+
+/**
+ * "src/a.ts" covers what is under it in case it is a folder. Against a pattern such as
+ * "**\/*.test.ts" that would make every file clash, so there a name with an extension is a file.
+ */
+function asFile(path: string[], other: string[]): string[] {
+  const wild = (segments: string[]) => segments.some(s => /[*?]/.test(s));
+  const named = path.slice(0, -1);
+  const isFile = path.at(-1) === '**' && !wild(named) && /[^.]\.[^.]+$/.test(named.at(-1) || '');
+  return isFile && wild(other.slice(0, -1)) ? named : path;
+}
+
+/** True when some file could be covered by both patterns. */
+function patternsOverlap(a: string, b: string): boolean {
+  const others = scopePaths(b);
+  return scopePaths(a).some(x => others.some(y => pathsIntersect(asFile(x, y), asFile(y, x))));
 }
 
 export function scopesOverlap(a: string[], b: string[]): [string, string] | null {
@@ -319,19 +351,25 @@ export class Board {
     return this.cards().filter(c => c.owner === peerId && c.state === 'claimed').length;
   }
 
-  private newCard(input: CardInput, createdBy: Card['createdBy'], extra: Partial<Card> = {}): Card {
+  /** Refuses input no card can be made from. Called before anything on the board changes. */
+  private checkInput(input: CardInput): { title: string; acceptance: string[]; dependsOn: string[] } {
     const acceptance = (input.acceptance || []).map(a => String(a).trim()).filter(Boolean);
     if (!input.title?.trim()) throw new BoardError('invalid', 'A card needs a title');
     if (acceptance.length === 0) {
       throw new BoardError('invalid', 'A card needs at least one acceptance criterion');
     }
-    const id = extra.id || `c${this.data.counters.nextCard++}`;
     const dependsOn = Array.from(new Set(input.dependsOn || []));
     this.checkDeps(null, dependsOn);
+    return { title: input.title.trim(), acceptance, dependsOn };
+  }
+
+  private newCard(input: CardInput, createdBy: Card['createdBy'], extra: Partial<Card> = {}): Card {
+    const { title, acceptance, dependsOn } = this.checkInput(input);
+    const id = extra.id || `c${this.data.counters.nextCard++}`;
     const at = this.now();
     const card: Card = {
       id,
-      title: input.title.trim(),
+      title,
       description: (input.description || '').trim(),
       acceptance,
       kind: input.kind || 'work',
@@ -375,6 +413,14 @@ export class Board {
     this.record('user', 'team_set', { detail: peers.map(p => `${p.id} (${p.harness} · ${p.model})`).join(', ') });
   }
 
+  /** Whether a peer's CLI can run a turn now. The scheduler knows and sets it. */
+  canRun: (peer: Peer) => boolean = () => true;
+
+  /** Peers on the team that can also run: not logged out, and not failing to start. */
+  workingPeers(): Peer[] {
+    return this.activePeers().filter(p => this.canRun(p));
+  }
+
   activePeers(): Peer[] {
     return Object.values(this.data.peers).filter(p => p.status === 'active');
   }
@@ -390,17 +436,7 @@ export class Board {
       peer.status = 'removed';
       peer.removed = { reason, at: this.now(), rejoinAt };
       removed.push(peer.id);
-      for (const card of this.cards()) {
-        if (card.owner === peer.id && card.state === 'claimed') {
-          this.addNote(
-            card,
-            'board',
-            'decision',
-            `@${peer.id} left the team (${reason}). The work so far is kept on this card's branch; continue from the files already there.`
-          );
-          this.setReady(card);
-        }
-      }
+      this.putBack(peer.id, `@${peer.id} left the team (${reason})`);
     }
     if (removed.length > 0) {
       this.record('board', 'peers_removed', { reason, detail: removed.join(', ') });
@@ -429,6 +465,87 @@ export class Board {
   deferRejoin(peerId: PeerId, rejoinAt?: number) {
     const peer = this.peer(peerId);
     if (peer.removed) peer.removed = { ...peer.removed, at: this.now(), rejoinAt };
+  }
+
+  // ---- plan mode ------------------------------------------------------------------------
+
+  /** The user says something about the plan, which starts plan mode if it is not on. */
+  discuss(draft?: string) {
+    if (this.data.goal.status === 'running' || this.data.goal.status === 'paused') {
+      throw new BoardError('bad_state', 'A goal is under way; plan the next one when it is finished.');
+    }
+    const talk = (this.data.brainstorm ||= { startedAt: this.now(), round: 0, seen: {} });
+    talk.round += 1;
+    if (draft) this.setPlan('user', draft, []);
+    this.record('user', talk.round === 1 ? 'planning_started' : 'planning_continued');
+  }
+
+  private setPlan(by: PeerId | 'user', text: string, questions: string[]) {
+    const talk = this.data.brainstorm!;
+    talk.plan = { revision: (talk.plan?.revision || 0) + 1, by, text, questions, round: talk.round };
+  }
+
+  /**
+   * True when another planner has answered the user with a draft that leaves nothing open. From
+   * then on only an objection may change it, or planners go on polishing each other's words.
+   */
+  planSettled(peerId: PeerId): boolean {
+    const talk = this.data.brainstorm;
+    const plan = talk?.plan;
+    return !!plan && plan.by !== 'user' && plan.by !== peerId && plan.round === talk!.round && plan.questions.length === 0;
+  }
+
+  /** A planner replaces the draft. A task list that cannot be used is refused, so an approved plan always starts. */
+  writePlan(peerId: PeerId, text: string, questions: string[], objection = ''): { revision: number; problems: string[] } {
+    if (!this.data.brainstorm) throw new BoardError('bad_state', 'No plan is being worked out now.');
+    if (this.planSettled(peerId) && !objection.trim()) {
+      throw new BoardError('invalid', `@${this.data.brainstorm.plan!.by} finished this draft and leaves nothing open. If it is right, end your turn with the word PASS. If something in it is wrong or missing, say what in \`objection\` and change only that.`);
+    }
+    if (!text.trim()) throw new BoardError('invalid', 'The plan is empty. Pass the whole plan as Markdown.');
+    let spec: SpecTasks | null;
+    try {
+      spec = parseSpecTasks(text);
+    } catch (err: any) {
+      throw new BoardError('invalid', `The smith-tasks block cannot be used: ${err.message}`);
+    }
+    const open = questions.map(q => q.trim()).filter(Boolean);
+    const now = this.data.brainstorm.plan;
+    // The same draft again is not a new one for the others to read.
+    if (now?.text !== text.trim() || now.questions.join('\n') !== open.join('\n')) {
+      this.setPlan(peerId, text.trim(), open);
+      this.record(peerId, 'plan_written', { reason: objection.trim() || undefined });
+    }
+    return {
+      revision: this.data.brainstorm.plan!.revision,
+      problems: spec ? spec.problems || [] : ['It has no smith-tasks block, so the team would have to break it into cards again. Add one unless the plan is not that far yet.']
+    };
+  }
+
+  /**
+   * Records that a planner has had its say, having seen what there was when its turn began.
+   * One whose turn failed is not asked again until the user writes.
+   */
+  spoke(peerId: PeerId, round: number, revision: number, failed = false) {
+    const talk = this.data.brainstorm;
+    if (!talk) return;
+    const before = talk.seen[peerId];
+    const own = talk.plan?.by === peerId ? talk.plan.revision : 0;
+    talk.seen[peerId] = { round, revision: Math.max(revision, own), looks: failed ? Number.MAX_SAFE_INTEGER : before?.round === round ? before.looks + 1 : 1 };
+    this.record(peerId, 'planner_spoke');
+  }
+
+  /** Notes that the user has been shown the draft. */
+  planAnnounced() {
+    const talk = this.data.brainstorm;
+    if (!talk?.plan) return;
+    talk.announced = talk.plan.revision;
+    this.record('board', 'plan_announced');
+  }
+
+  endPlanning() {
+    if (!this.data.brainstorm) return;
+    this.data.brainstorm = undefined;
+    this.record('user', 'planning_ended');
   }
 
   // ---- goal -----------------------------------------------------------------------------
@@ -496,9 +613,10 @@ export class Board {
   }
 
   /** Notes that the goal is running but cannot move right now, without pausing it. */
-  setWaiting(reason: string | undefined) {
+  setWaiting(reason: string | undefined, forReview = false) {
     if (this.data.goal.waitingReason === reason) return;
     this.data.goal.waitingReason = reason;
+    this.data.goal.waitingForReview = forReview || undefined;
     this.record('board', reason ? 'goal_waiting' : 'goal_moving', { reason });
   }
 
@@ -513,7 +631,7 @@ export class Board {
   userEdit(cardId: string, patch: CardPatch) {
     const card = this.card(cardId);
     if (RESOLVED.includes(card.state)) throw new BoardError('bad_state', `${cardId} is ${card.state} and cannot be changed`);
-    this.applyPatch(card, patch);
+    this.applyChanges(card, this.checkPatch(card, patch));
     // A card escalated because nobody met its tier is released once the user lowers the tier.
     if (card.state === 'needs_user' && 'minTier' in patch && this.activePeers().some(p => !card.minTier || p.tier >= card.minTier)) {
       card.resumeState = undefined;
@@ -576,7 +694,7 @@ export class Board {
     }
     if (!opts.ignoreRule11 && card.failedBy.includes(peerId)) {
       // Rule 11: give someone else the next attempt if anyone else is free to take it.
-      const someoneElse = this.activePeers().some(
+      const someoneElse = this.workingPeers().some(
         other => other.id !== peerId && !card.failedBy.includes(other.id) && this.claimBlocker(other.id, card, { ignoreRule11: true }) === null
       );
       if (someoneElse) return 'you already attempted this card and another peer is free to take it';
@@ -586,6 +704,18 @@ export class Board {
 
   claimableFor(peerId: PeerId): Card[] {
     return this.cards().filter(c => this.claimBlocker(peerId, c) === null);
+  }
+
+  /**
+   * Changes when a ready card becomes a different proposition for a peer that left it: it was
+   * edited, came back, was offered to someone, or the user commented. Notes by peers do not
+   * count, or two peers discussing a card neither takes would keep waking each other.
+   */
+  offerKey(card: Card): string {
+    return JSON.stringify([
+      card.title, card.description, card.acceptance, card.fileScope, card.dependsOn, card.minTier,
+      card.bounces, card.offeredTo?.peer, card.thread.filter(n => n.author === 'user').length
+    ]);
   }
 
   wakeReason(peerId: PeerId): WakeReason | null {
@@ -668,10 +798,13 @@ export class Board {
     return files.filter(f => !matchesScope(f, card.fileScope));
   }
 
+  /** In Thorough mode nothing goes in unreviewed unless the user says so. A lone worker has no reviewer to wait for. */
+  reviewsAreRequired(): boolean {
+    return this.data.reviewMode === 'thorough' && Object.keys(this.data.peers).length > 1;
+  }
+
   private needsReview(card: Card, input: SubmitInput): boolean {
     if (this.data.reviewMode === 'fast') return false;
-    // A review must be done by someone else; with nobody else on the team there is none.
-    if (!this.activePeers().some(p => p.id !== card.owner)) return false;
     if (this.data.reviewMode === 'thorough') return true;
     const diff = input.diff;
     return Boolean(
@@ -700,6 +833,13 @@ export class Board {
           { files: stray }
         );
       }
+    }
+
+    if (card.kind === 'plan' && !this.goalWork().some(c => c.state !== 'cancelled')) {
+      throw new BoardError(
+        'invalid',
+        'There are no work cards yet, so this goal has no plan. Create them with card_create first. If the goal is already met or cannot be planned, use ask_user to tell the user.'
+      );
     }
 
     card.author = peerId;
@@ -738,7 +878,13 @@ export class Board {
     card.state = 'in_review';
     card.updatedAt = this.now();
 
-    if (card.kind === 'work' && this.needsReview({ ...card, owner: peerId }, input)) {
+    // A review must be done by someone else; with nobody else able to run there is none. In
+    // Thorough mode it is asked for all the same, and the work waits for it.
+    const wanted = card.kind === 'work' && this.needsReview(card, input);
+    if (wanted && !this.reviewsAreRequired() && !this.workingPeers().some(p => p.id !== peerId)) {
+      this.addNote(card, 'board', 'decision', NO_REVIEWER);
+      if (Object.keys(this.data.peers).length > 1) this.record('board', 'review_waived', { cardId, reason: NO_REVIEWER });
+    } else if (wanted) {
       const review = this.newCard(
         {
           kind: 'review',
@@ -756,6 +902,12 @@ export class Board {
 
     this.record(peerId, 'submitted', { cardId, detail: summary });
     return { outcome: 'merge' };
+  }
+
+  /** The work cards of the current goal; the board also keeps those of earlier goals. */
+  private goalWork(): Card[] {
+    const since = this.data.goal.startedAt ?? 0;
+    return this.cards().filter(c => c.kind === 'work' && c.createdAt >= since);
   }
 
   private finish(card: Card, result: Card['result']) {
@@ -896,6 +1048,7 @@ export class Board {
     this.activePeer(peerId);
     this.checkPlanVersion(planVersion);
     if (input.kind && input.kind !== 'work') throw new BoardError('invalid', 'Peers can only create work cards');
+    this.checkInput(input);
     this.countPlanEdit();
     const card = this.newCard({ ...input, kind: 'work' }, peerId);
     if (reason?.trim()) this.addNote(card, peerId, 'decision', `Created: ${reason.trim()}`);
@@ -916,15 +1069,13 @@ export class Board {
     if (card.kind !== 'work') throw new BoardError('invalid', 'Only work cards can be split');
     if (!Array.isArray(parts) || parts.length < 2) throw new BoardError('invalid', 'A split needs at least two parts');
     if (!reason?.trim()) throw new BoardError('invalid', 'Splitting a card needs a reason');
+    const inputs = parts.map(
+      (part): CardInput => ({ ...part, kind: 'work', dependsOn: part.dependsOn ?? card.dependsOn, minTier: part.minTier ?? card.minTier })
+    );
+    inputs.forEach(input => this.checkInput(input));
     this.countPlanEdit();
 
-    const created = parts.map(part =>
-      this.newCard(
-        { ...part, kind: 'work', dependsOn: part.dependsOn ?? card.dependsOn, minTier: part.minTier ?? card.minTier },
-        peerId,
-        { parentId: card.id }
-      )
-    );
+    const created = inputs.map(input => this.newCard(input, peerId, { parentId: card.id }));
     // Cards that waited for the original now wait for all of its parts.
     for (const other of this.cards()) {
       if (other.dependsOn.includes(card.id) && !created.includes(other)) {
@@ -941,16 +1092,18 @@ export class Board {
     return created;
   }
 
-  private applyPatch(card: Card, patch: CardPatch) {
+  /** Checks a whole patch and returns the fields to set, so that a refused patch changes nothing. */
+  private checkPatch(card: Card, patch: CardPatch): Partial<Card> {
+    const changes: Partial<Card> = {};
     if (patch.acceptance !== undefined) {
       const acceptance = patch.acceptance.map(a => String(a).trim()).filter(Boolean);
       if (acceptance.length === 0) throw new BoardError('invalid', 'A card needs at least one acceptance criterion');
-      card.acceptance = acceptance;
+      changes.acceptance = acceptance;
     }
     if (patch.dependsOn !== undefined) {
       const deps = Array.from(new Set(patch.dependsOn));
       this.checkDeps(card.id, deps);
-      card.dependsOn = deps;
+      changes.dependsOn = deps;
     }
     if (patch.fileScope !== undefined) {
       const scope = patch.fileScope.map(normalizeScope).filter(Boolean);
@@ -964,11 +1117,16 @@ export class Board {
           }
         }
       }
-      card.fileScope = scope;
+      changes.fileScope = scope;
     }
-    if (patch.title !== undefined && patch.title.trim()) card.title = patch.title.trim();
-    if (patch.description !== undefined) card.description = patch.description.trim();
-    if (patch.minTier !== undefined) card.minTier = patch.minTier === null ? undefined : patch.minTier;
+    if (patch.title !== undefined && patch.title.trim()) changes.title = patch.title.trim();
+    if (patch.description !== undefined) changes.description = patch.description.trim();
+    if (patch.minTier !== undefined) changes.minTier = patch.minTier === null ? undefined : patch.minTier;
+    return changes;
+  }
+
+  private applyChanges(card: Card, changes: Partial<Card>) {
+    Object.assign(card, changes);
     card.updatedAt = this.now();
     if (card.state === 'ready' || card.state === 'blocked') this.setReady(card);
   }
@@ -990,8 +1148,9 @@ export class Board {
       this.record(peerId, 'proposed', { cardId, reason: reason.trim() });
       return { applied: false, proposalId: note.id };
     }
+    const changes = this.checkPatch(card, patch);
     this.countPlanEdit();
-    this.applyPatch(card, patch);
+    this.applyChanges(card, changes);
     this.addNote(card, peerId, 'decision', `Changed ${Object.keys(patch).join(', ')}: ${reason.trim()}`);
     this.record(peerId, 'edited', { cardId, reason: reason.trim(), detail: Object.keys(patch).join(', '), plan: true });
     return { applied: true };
@@ -1005,8 +1164,9 @@ export class Board {
     if (!note || !note.proposal) throw new BoardError('not_found', `No proposal ${proposalId} on ${cardId}`);
     if (note.proposal.status !== 'open') throw new BoardError('bad_state', `Proposal ${proposalId} is already ${note.proposal.status}`);
     if (accept) {
+      const changes = this.checkPatch(card, note.proposal.patch);
       this.countPlanEdit();
-      this.applyPatch(card, note.proposal.patch);
+      this.applyChanges(card, changes);
     }
     note.proposal.status = accept ? 'accepted' : 'rejected';
     this.addNote(card, peerId, 'decision', `${accept ? 'Accepted' : 'Rejected'} @${note.author}'s proposal${reason ? `: ${reason}` : ''}`);
@@ -1109,6 +1269,57 @@ export class Board {
     this.record(peerId, 'asked_user', { cardId, detail: question.trim().slice(0, 300) });
   }
 
+  /** Returns the cards of a peer that cannot run right now, without counting it as a failure. */
+  standDown(peerId: PeerId, reason: string) {
+    if (this.putBack(peerId, `@${peerId} cannot run right now (${reason})`)) {
+      this.record('board', 'stood_down', { reason, detail: peerId });
+    }
+  }
+
+  private putBack(peerId: PeerId, why: string): boolean {
+    const held = this.cards().filter(c => c.owner === peerId && c.state === 'claimed');
+    for (const card of held) {
+      this.addNote(card, 'board', 'decision', `${why}. The work so far is kept on this card's branch; continue from the files already there.`);
+      this.setReady(card);
+    }
+    return held.length > 0;
+  }
+
+  /** Reviews that nobody able to run may do. */
+  strandedReviews(): Card[] {
+    return this.openCards().filter(
+      c => c.kind === 'review' && c.state === 'ready' && !this.workingPeers().some(p => p.id !== this.data.cards[c.targetId || '']?.author)
+    );
+  }
+
+  /**
+   * Drops those reviews, so the work under them is merged as in Fast mode instead of waiting
+   * without end. The final verification still runs.
+   */
+  waiveReviews(by: 'board' | 'user' = 'board'): number {
+    const stranded = this.strandedReviews();
+    const reason = by === 'user' ? 'Not reviewed: the user let it in without a review.' : NO_REVIEWER;
+    for (const review of stranded) {
+      review.state = 'cancelled';
+      review.updatedAt = this.now();
+      const target = this.data.cards[review.targetId || ''];
+      if (target) this.addNote(target, by, 'decision', reason);
+      this.record(by, 'review_waived', { cardId: review.targetId, reason });
+    }
+    return stranded.length;
+  }
+
+  /** Puts a ready card that nobody will take to the user. */
+  putToUser(cardId: string, question: string) {
+    const card = this.card(cardId);
+    if (card.state !== 'ready') return;
+    card.state = 'needs_user';
+    card.resumeState = 'ready';
+    card.updatedAt = this.now();
+    this.addNote(card, 'board', 'question', question);
+    this.record('board', 'escalated', { detail: cardId });
+  }
+
   answerUser(cardId: string, answer: string) {
     const card = this.card(cardId);
     if (card.state !== 'needs_user') throw new BoardError('bad_state', `${cardId} is not waiting for an answer`);
@@ -1189,8 +1400,9 @@ export class Board {
   escalateOrphans(idlePeers: PeerId[], beingTaken: Set<string> = new Set()): string[] {
     const now = this.now();
     const escalated: string[] = [];
+    const stranded = new Set(this.strandedReviews());
     for (const card of this.cards()) {
-      if (card.state !== 'ready' || beingTaken.has(card.id)) continue;
+      if (card.state !== 'ready' || beingTaken.has(card.id) || stranded.has(card)) continue;
       const noTier = card.minTier !== undefined && !this.activePeers().some(p => p.tier >= card.minTier!);
       const waited = card.readySince !== undefined && now - card.readySince >= this.data.limits.readyWaitMs && idlePeers.length > 0;
       if (!noTier && !waited) continue;
@@ -1216,6 +1428,10 @@ export class Board {
     if (this.data.goal.status !== 'running') return null;
     const cards = this.cards();
     if (cards.length === 0 || this.openCards().length > 0) return null;
+    if (!this.goalWork().some(c => c.state === 'done')) {
+      this.pause('Nothing was done for this goal: every card was cancelled. Say what the team should do, and it becomes a card.');
+      return null;
+    }
     const commands = this.data.goal.verifyCommands;
     const card = this.newCard(
       {
@@ -1241,27 +1457,45 @@ export class Board {
  */
 export function parseSpecTasks(spec: string): SpecTasks | null {
   const match = spec.match(/```smith-tasks\s*\n([\s\S]*?)```/);
-  if (!match) return null;
+  if (!match || !match[1].trim()) return null;
+  let parsed: any;
   try {
-    const parsed = JSON.parse(match[1]);
-    const tasks = Array.isArray(parsed) ? parsed : parsed.tasks;
-    if (!Array.isArray(tasks)) return null;
-    const valid = tasks.filter(t => t && typeof t.title === 'string' && Array.isArray(t.acceptance) && t.acceptance.length > 0);
-    if (valid.length === 0) return null;
-    return {
-      verify: Array.isArray(parsed.verify) ? parsed.verify.map(String) : [],
-      tasks: valid.map(t => ({
-        id: t.id !== undefined ? String(t.id) : undefined,
-        title: t.title,
-        description: String(t.description || ''),
-        acceptance: t.acceptance.map(String),
-        fileScope: Array.isArray(t.fileScope) ? t.fileScope.map(String) : undefined,
-        dependsOn: Array.isArray(t.dependsOn) ? t.dependsOn.map(String) : undefined,
-        review: t.review === true,
-        minTier: [1, 2, 3].includes(t.minTier) ? t.minTier : undefined
-      }))
-    };
-  } catch {
-    return null;
+    parsed = JSON.parse(match[1]);
+  } catch (err: any) {
+    throw new BoardError('invalid', `it is not valid JSON (${err.message})`);
   }
+  const tasks = Array.isArray(parsed) ? parsed : parsed?.tasks;
+  if (!Array.isArray(tasks)) throw new BoardError('invalid', 'it has no "tasks" array');
+  if (tasks.length === 0) return null;
+
+  const problems: string[] = [];
+  const valid = tasks.filter((t, i) => {
+    const name = typeof t?.title === 'string' && t.title.trim() ? `"${t.title.trim()}"` : `Task ${i + 1}`;
+    if (!name.startsWith('"')) problems.push(`${name} was left out: it has no title.`);
+    else if (!Array.isArray(t.acceptance) || !t.acceptance.some((a: unknown) => String(a).trim())) problems.push(`${name} was left out: it has no acceptance criteria.`);
+    else return true;
+    return false;
+  });
+  if (valid.length === 0) throw new BoardError('invalid', `none of its tasks can be used. ${problems.join(' ')}`);
+
+  const ids = new Set(valid.filter(t => t.id !== undefined).map(t => String(t.id)));
+  for (const t of valid) {
+    const unknown = (Array.isArray(t.dependsOn) ? t.dependsOn.map(String) : []).filter((d: string) => !ids.has(d));
+    if (unknown.length > 0) problems.push(`"${t.title.trim()}" does not wait for ${unknown.join(', ')}: no usable task has that id.`);
+  }
+
+  return {
+    verify: Array.isArray(parsed.verify) ? parsed.verify.map(String) : [],
+    tasks: valid.map(t => ({
+      id: t.id !== undefined ? String(t.id) : undefined,
+      title: t.title,
+      description: String(t.description || ''),
+      acceptance: t.acceptance.map(String),
+      fileScope: Array.isArray(t.fileScope) ? t.fileScope.map(String) : undefined,
+      dependsOn: Array.isArray(t.dependsOn) ? t.dependsOn.map(String).filter((d: string) => ids.has(d)) : undefined,
+      review: t.review === true,
+      minTier: [1, 2, 3].includes(t.minTier) ? t.minTier : undefined
+    })),
+    problems
+  };
 }

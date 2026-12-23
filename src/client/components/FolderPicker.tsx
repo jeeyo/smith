@@ -22,7 +22,7 @@ export function FolderPicker({ initialPath, onSelect, onClose }: { initialPath?:
     return () => abort.abort();
   }, [directory, hidden]);
   return (
-    <div className="fixed inset-0 z-[60] bg-ink-900/25 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[60] bg-black/70 flex items-center justify-center p-4">
       <div role="dialog" aria-modal="true" aria-labelledby="folder-picker-title" className="bg-ink-0 rounded-2xl shadow-float w-full max-w-lg max-h-[80dvh] flex flex-col">
         <div className="flex items-center justify-between p-4 border-b border-ink-100">
           <h2 id="folder-picker-title" className="text-sm font-semibold">Choose repository folder</h2>

@@ -131,9 +131,34 @@ export interface GoalState {
   pauseReason?: string;
   /** Set while the goal is running but nobody can work (for example every worker is out of usage). */
   waitingReason?: string;
+  /** Set with it when finished work waits for a review nobody can do; the user may let it in without. */
+  waitingForReview?: boolean;
   verifyCommands: string[];
   startedAt?: number;
   completedAt?: number;
+}
+
+/** A plan being worked out between the user and the strongest workers, before a goal starts. */
+export interface Brainstorm {
+  startedAt: number;
+  /** Counts the user's messages; each one gives every planner the word again. */
+  round: number;
+  /** What each planner had seen when it last spoke, and how often it spoke in that round. */
+  seen: Record<PeerId, { round: number; revision: number; looks: number }>;
+  plan?: DraftPlan;
+  /** The draft last shown to the user. */
+  announced?: number;
+}
+
+export interface DraftPlan {
+  revision: number;
+  by: PeerId | 'user';
+  /** The whole plan as Markdown, in the form of a spec. */
+  text: string;
+  /** What only the user can decide before the plan is clear. */
+  questions: string[];
+  /** The user message it was written for (Brainstorm.round). */
+  round?: number;
 }
 
 export interface BoardLogEntry {
@@ -158,6 +183,7 @@ export interface BoardData {
   reviewMode: ReviewMode;
   limits: BoardLimits;
   goal: GoalState;
+  brainstorm?: Brainstorm;
   counters: { nextCard: number; nextNote: number; planEdits: number; turns: number };
 }
 
@@ -177,11 +203,27 @@ export interface CardInput {
 export interface SpecTasks {
   verify?: string[];
   tasks: Array<CardInput & { id?: string }>;
+  /** What in the task list could not be used, for the user. */
+  problems?: string[];
 }
 
 export interface DiffStat {
   files: string[];
   lines: number;
+}
+
+export interface TurnActivity {
+  text?: string;
+  at: number;
+  /** The CLI reports that it cannot get on, for example that the model does not answer. */
+  problem?: boolean;
+}
+
+/** What a turn did to one card's files, as two git trees that can be compared. */
+export interface TurnChange {
+  cardId: string;
+  from: string;
+  to: string;
 }
 
 /** A running or finished agent turn, shown in the UI. */
@@ -197,4 +239,8 @@ export interface TurnRecord {
   endedAt?: number;
   outcome?: 'ok' | 'failed' | 'usage_limit' | 'timeout';
   summary?: string;
+  /** While it runs: the last thing its CLI reported, and when it last gave a sign of life. */
+  activity?: TurnActivity;
+  /** Set once the turn has ended, when it changed files. */
+  changes?: TurnChange[];
 }

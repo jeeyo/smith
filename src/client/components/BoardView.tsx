@@ -18,6 +18,7 @@ import {
   GitMerge,
   ListTree
 } from 'lucide-react';
+import { TurnStatus } from './TurnStatus.tsx';
 import { BoardData, BoardLogEntry, Card, CardState, Peer, ReviewMode, Tier, TurnRecord } from '../../shared/board.ts';
 import { MarkdownContent } from './MarkdownContent.tsx';
 import { HARNESS_LABELS, REVIEW_MODES } from './NewSessionModal.tsx';
@@ -31,7 +32,10 @@ interface BoardViewProps {
   onSetReviewMode: (mode: ReviewMode) => void;
   onPause: () => void;
   onResume: () => void;
+  onWaiveReviews?: () => void;
   onSetMinTier: (cardId: string, tier: Tier | null) => Promise<void>;
+  /** Shows what a turn changed. */
+  onViewTurn?: (turnId: string) => void;
 }
 
 const COLUMNS: Array<{ id: string; label: string; states: CardState[] }> = [
@@ -58,6 +62,9 @@ function timeAgo(at: number): string {
 
 const ACTION_TEXT: Record<string, string> = {
   goal_started: 'started the goal',
+  planning_started: 'started planning',
+  plan_written: 'wrote a draft of the plan',
+  planning_ended: 'ended planning',
   claimed: 'claimed',
   submitted: 'submitted',
   merged: 'merged',
@@ -93,18 +100,18 @@ const ACTION_TEXT: Record<string, string> = {
 };
 
 /** Changes worth showing in "Plan changes": who reshaped the plan, and why. */
-const HIDDEN_ACTIONS = new Set(['workspace_set', 'noted', 'goal_moving', 'limits_set']);
+const HIDDEN_ACTIONS = new Set(['planner_spoke', 'planning_continued', 'plan_announced', 'workspace_set', 'noted', 'goal_moving', 'limits_set']);
 
 /** Each column and state gets one pastel, used for its dot and its pills. */
 const COLUMN_TONE: Record<string, { dot: string; pill: string }> = {
-  ready: { dot: 'bg-lav-300', pill: 'bg-lav-100 text-lav-700' },
-  progress: { dot: 'bg-sky-300', pill: 'bg-sky-100 text-sky-700' },
-  review: { dot: 'bg-peach-300', pill: 'bg-peach-100 text-peach-700' },
-  done: { dot: 'bg-mint-300', pill: 'bg-mint-100 text-mint-700' }
+  ready: { dot: 'bg-lav-400', pill: 'bg-lav-100 text-lav-700' },
+  progress: { dot: 'bg-sky-400', pill: 'bg-sky-100 text-sky-700' },
+  review: { dot: 'bg-peach-400', pill: 'bg-peach-100 text-peach-700' },
+  done: { dot: 'bg-mint-400', pill: 'bg-mint-100 text-mint-700' }
 };
 
 const PEER_TINTS = ['bg-sky-100 text-sky-700', 'bg-peach-100 text-peach-700', 'bg-mint-100 text-mint-700', 'bg-lav-100 text-lav-700', 'bg-butter-100 text-butter-700', 'bg-rose-100 text-rose-700'];
-function peerTint(id: string): string {
+export function peerTint(id: string): string {
   let h = 0;
   for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return PEER_TINTS[h % PEER_TINTS.length];
@@ -136,19 +143,19 @@ const CardTile: React.FC<{ card: Card; busy: boolean; onOpen: () => void }> = ({
       <div className="flex flex-wrap items-center gap-1 mt-2 text-[10px]">
         <span className="font-mono text-ink-400 mr-0.5">{card.id}</span>
         {card.kind !== 'work' && (
-          <span className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-ink-50 text-ink-600">
+          <span className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-ink-50 text-ink-600">
             {KIND_ICON[card.kind]} {card.kind}
           </span>
         )}
         {card.owner && (
-          <span className={`flex items-center gap-1 px-1.5 py-0.5 rounded-full ${peerTint(card.owner)}`}>
+          <span className={`flex items-center gap-1 px-1.5 py-0.5 rounded ${peerTint(card.owner)}`}>
             {busy && <Loader2 className="w-2.5 h-2.5 animate-spin" />}@{card.owner}
           </span>
         )}
-        {card.state === 'blocked' && <span className="px-1.5 py-0.5 rounded-full bg-ink-100 text-ink-500">blocked</span>}
-        {card.state === 'cancelled' && <span className="px-1.5 py-0.5 rounded-full bg-ink-50 text-ink-400">cancelled</span>}
-        {card.minTier && <span className="px-1.5 py-0.5 rounded-full bg-ink-50 text-ink-500">tier {card.minTier}+</span>}
-        {card.bounces > 0 && card.state !== 'done' && <span className="px-1.5 py-0.5 rounded-full bg-rose-50 text-rose-600">returned ×{card.bounces}</span>}
+        {card.state === 'blocked' && <span className="px-1.5 py-0.5 rounded bg-ink-100 text-ink-500">blocked</span>}
+        {card.state === 'cancelled' && <span className="px-1.5 py-0.5 rounded bg-ink-50 text-ink-400">cancelled</span>}
+        {card.minTier && <span className="px-1.5 py-0.5 rounded bg-ink-50 text-ink-500">tier {card.minTier}+</span>}
+        {card.bounces > 0 && card.state !== 'done' && <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-600">returned ×{card.bounces}</span>}
       </div>
       {card.kind === 'work' && !muted && (
         <div className="flex items-center gap-1 mt-2 text-[10px] text-ink-400 font-mono" title={card.fileScope.join(', ')}>
@@ -191,13 +198,13 @@ export const CardDetail: React.FC<{
             <span>·</span>
             <span>{card.kind}</span>
             <span
-              className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
+              className={`px-2 py-0.5 rounded text-[10px] font-medium ${
                 card.state === 'needs_user' ? 'bg-butter-100 text-butter-700' : 'bg-ink-100 text-ink-600'
               }`}
             >
               {card.state.replace('_', ' ')}
             </span>
-            {card.owner && <span className={`px-2 py-0.5 rounded-full text-[10px] ${peerTint(card.owner)}`}>@{card.owner}</span>}
+            {card.owner && <span className={`px-2 py-0.5 rounded text-[10px] ${peerTint(card.owner)}`}>@{card.owner}</span>}
           </div>
           <div className="text-base font-semibold text-ink-900 mt-1.5 leading-snug">{card.title}</div>
         </div>
@@ -214,7 +221,7 @@ export const CardDetail: React.FC<{
           <ul className="space-y-1">
             {card.acceptance.map((a, i) => (
               <li key={i} className="flex items-start gap-2 text-ink-700">
-                <CheckCircle2 className={`w-3.5 h-3.5 mt-px flex-shrink-0 ${card.state === 'done' ? 'text-mint-500' : 'text-ink-300'}`} />
+                <CheckCircle2 className={`w-3.5 h-3.5 mt-px flex-shrink-0 ${card.state === 'done' ? 'text-mint-500' : 'text-ink-400'}`} />
                 {a}
               </li>
             ))}
@@ -284,10 +291,10 @@ export const CardDetail: React.FC<{
                     {note.author === 'board' || note.author === 'user' ? (
                       <span className="font-medium text-ink-600">{note.author}</span>
                     ) : (
-                      <span className={`px-1.5 rounded-full font-medium ${peerTint(note.author)}`}>@{note.author}</span>
+                      <span className={`px-1.5 rounded font-medium ${peerTint(note.author)}`}>@{note.author}</span>
                     )}
                     <span>{note.kind}</span>
-                    {note.proposal && <span className="px-1.5 rounded-full bg-lav-100 text-lav-700">{note.proposal.status}</span>}
+                    {note.proposal && <span className="px-1.5 rounded bg-lav-100 text-lav-700">{note.proposal.status}</span>}
                     <span className="ml-auto">{timeAgo(note.at)}</span>
                   </div>
                   <div className="text-ink-700">
@@ -339,22 +346,22 @@ const PeerChip: React.FC<{ peer: Peer; turn?: TurnRecord }> = ({ peer, turn }) =
   const removed = peer.status === 'removed';
   const title = removed
     ? `Away: ${peer.removed?.reason || 'usage limit'}${peer.removed?.rejoinAt ? `. Rejoins about ${new Date(peer.removed.rejoinAt).toLocaleTimeString()}` : ''}`
-    : `${HARNESS_LABELS[peer.harness] || peer.harness} · ${peer.model} · tier ${peer.tier} · ${peer.turns} turn(s)${turn ? ` · working on ${turn.cardId}` : ''}`;
+    : `${HARNESS_LABELS[peer.harness] || peer.harness} · ${peer.model} · tier ${peer.tier} · ${peer.turns} turn(s)${turn ? ` · ${turn.cardId ? `working on ${turn.cardId}` : 'answering you'}` : ''}`;
   return (
     <span
       title={title}
-      className={`flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full text-[11px] ${removed ? 'bg-ink-50 text-ink-400' : 'bg-ink-0 shadow-soft text-ink-700'}`}
+      className={`flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded text-[11px] ${removed ? 'bg-ink-50 text-ink-400' : 'bg-ink-0 shadow-soft text-ink-700'}`}
     >
-      <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-semibold ${removed ? 'bg-ink-100 text-ink-400' : peerTint(peer.id)}`}>
+      <span className={`w-5 h-5 rounded flex items-center justify-center text-[10px] font-semibold ${removed ? 'bg-ink-100 text-ink-400' : peerTint(peer.id)}`}>
         {removed ? <UserMinus className="w-3 h-3" /> : turn ? <Loader2 className="w-3 h-3 animate-spin" /> : peer.id.charAt(0).toUpperCase()}
       </span>
       @{peer.id}
-      <span className="text-ink-300">t{peer.tier}</span>
+      <span className="text-ink-400">t{peer.tier}</span>
     </span>
   );
 };
 
-export const BoardView: React.FC<BoardViewProps> = ({ board, log, runningTurns, recentTurns, onAnswer, onSetReviewMode, onPause, onResume, onSetMinTier }) => {
+export const BoardView: React.FC<BoardViewProps> = ({ board, log, runningTurns, recentTurns, onAnswer, onSetReviewMode, onPause, onResume, onWaiveReviews, onSetMinTier, onViewTurn }) => {
   const [tab, setTab] = useState<'board' | 'changes' | 'turns'>('board');
   const [openCardId, setOpenCardId] = useState<string | null>(null);
 
@@ -387,7 +394,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ board, log, runningTurns, 
       <div className="px-4 sm:px-6 pt-5 pb-3 space-y-3 flex-shrink-0">
         <div className="flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium ${statusTone}`}>
+            <span className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium ${statusTone}`}>
               {goal.status === 'running' && !goal.waitingReason && runningTurns.length > 0 && <Loader2 className="w-3 h-3 animate-spin" />}
               {goal.status === 'completed' && <CheckCircle2 className="w-3 h-3" />}
               {goal.status === 'paused' && <PauseCircle className="w-3 h-3" />}
@@ -422,7 +429,12 @@ export const BoardView: React.FC<BoardViewProps> = ({ board, log, runningTurns, 
         </div>
 
         {(goal.pauseReason || goal.waitingReason) && goal.status !== 'completed' && (
-          <div className="text-[11.5px] text-butter-700 bg-butter-50 rounded-xl px-3 py-2 leading-snug">{goal.pauseReason || goal.waitingReason}</div>
+          <div className="text-[11.5px] text-butter-700 bg-butter-50 rounded-xl px-3 py-2 leading-snug whitespace-pre-line">
+            {goal.pauseReason || goal.waitingReason}
+            {goal.status === 'running' && goal.waitingForReview && onWaiveReviews && (
+              <button onClick={onWaiveReviews} className="block mt-2 px-3 py-1.5 rounded-lg bg-ink-0 shadow-soft font-medium">Merge without review</button>
+            )}
+          </div>
         )}
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -458,7 +470,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ board, log, runningTurns, 
               <div className="flex items-center gap-1.5 text-[11px] font-medium text-butter-700 mb-2">
                 <HelpCircle className="w-3.5 h-3.5" /> Needs you ({needsUser.length})
               </div>
-              <div className="grid grid-cols-1 xl:grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 roomy:grid-cols-2 gap-2">
                 {needsUser.map(card => (
                   <CardTile key={card.id} card={card} busy={false} onOpen={() => setOpenCardId(card.id)} />
                 ))}
@@ -469,18 +481,18 @@ export const BoardView: React.FC<BoardViewProps> = ({ board, log, runningTurns, 
           {cards.length === 0 ? (
             <div className="text-xs text-ink-400 py-16 text-center">The board is empty. State a goal in the chat to start.</div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 roomy:grid-cols-4 gap-3">
               {COLUMNS.map(column => {
                 const inColumn = cards.filter(c => column.states.includes(c.state));
                 const tone = COLUMN_TONE[column.id];
                 return (
-                  <div key={column.id} className="min-w-0 rounded-2xl bg-ink-50 p-2">
+                  <div key={column.id} className="min-w-0 rounded-2xl border border-ink-200 p-2">
                     <div className="flex items-center justify-between px-1.5 pt-1 pb-2.5">
                       <span className="flex items-center gap-2 text-[11.5px] font-medium text-ink-700">
                         <span className={`w-2 h-2 rounded-full ${tone.dot}`} />
                         {column.label}
                       </span>
-                      <span className={`px-1.5 rounded-full text-[10px] font-medium ${tone.pill}`}>{inColumn.length}</span>
+                      <span className={`px-1.5 rounded text-[10px] font-medium ${tone.pill}`}>{inColumn.length}</span>
                     </div>
                     <div className="space-y-2">
                       {inColumn.map(card => (
@@ -502,12 +514,12 @@ export const BoardView: React.FC<BoardViewProps> = ({ board, log, runningTurns, 
           <div className="relative border-l border-ink-200 ml-1.5 space-y-3 pt-1">
             {changes.map(entry => (
               <div key={entry.version} className="relative pl-5">
-                <span className={`absolute -left-[4.5px] top-1.5 w-2 h-2 rounded-full ${entry.reason ? 'bg-lav-300' : 'bg-ink-200'}`} />
+                <span className={`absolute -left-[4.5px] top-1.5 w-2 h-2 rounded-full ${entry.reason ? 'bg-lav-400' : 'bg-ink-300'}`} />
                 <div className="leading-relaxed">
                   {entry.actor === 'board' || entry.actor === 'user' || entry.actor === 'spec' ? (
                     <span className="font-medium text-ink-600">{entry.actor}</span>
                   ) : (
-                    <span className={`px-1.5 py-0.5 rounded-full text-[10.5px] font-medium ${peerTint(entry.actor)}`}>@{entry.actor}</span>
+                    <span className={`px-1.5 py-0.5 rounded text-[10.5px] font-medium ${peerTint(entry.actor)}`}>@{entry.actor}</span>
                   )}{' '}
                   <span className="text-ink-700">{ACTION_TEXT[entry.action] || entry.action.replace(/_/g, ' ')}</span>
                   {entry.cardId && (
@@ -516,7 +528,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ board, log, runningTurns, 
                     </button>
                   )}
                   {entry.detail && <span className="text-ink-400"> — {plain(entry.detail)}</span>}
-                  <span className="ml-2 text-[10px] text-ink-300">{timeAgo(entry.at)}</span>
+                  <span className="ml-2 text-[10px] text-ink-400">{timeAgo(entry.at)}</span>
                 </div>
                 {entry.reason && <div className="text-ink-500 mt-0.5">Why: {plain(entry.reason)}</div>}
               </div>
@@ -538,14 +550,18 @@ export const BoardView: React.FC<BoardViewProps> = ({ board, log, runningTurns, 
                 ) : (
                   <Ban className="w-3.5 h-3.5 text-rose-500" />
                 )}
-                <span className={`px-1.5 rounded-full font-medium ${peerTint(turn.peer)}`}>@{turn.peer}</span>
+                <span className={`px-1.5 rounded font-medium ${peerTint(turn.peer)}`}>@{turn.peer}</span>
                 <span className="text-ink-500">{turn.reason}</span>
                 {turn.cardId && <span className="font-mono text-ink-600">{turn.cardId}</span>}
                 <span className="ml-auto text-[10px] text-ink-400">
                   {turn.endedAt ? `${Math.round((turn.endedAt - turn.startedAt) / 1000)}s · ${turn.outcome?.replace('_', ' ')}` : `running · ${timeAgo(turn.startedAt)}`}
                 </span>
               </div>
+              {!turn.endedAt && <div className="mt-1.5"><TurnStatus turn={turn} /></div>}
               {turn.summary && <div className="mt-1.5"><MarkdownContent content={turn.summary} /></div>}
+              {onViewTurn && !!turn.changes?.length && (
+                <button onClick={() => onViewTurn(turn.id)} className="mt-1.5 px-2 py-1 rounded-lg bg-lav-50 hover:bg-lav-100 text-lav-700 text-[11px]">View changes</button>
+              )}
             </div>
           ))}
         </div>

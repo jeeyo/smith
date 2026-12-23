@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { spawn, ChildProcess, SpawnOptions } from 'node:child_process';
 
 /**
@@ -99,12 +100,14 @@ export interface CliResult {
 }
 
 /**
- * Runs a CLI to completion with stdin closed, collecting output. Never rejects.
+ * Runs a CLI to completion, collecting output. Stdin is closed unless there is `input`.
+ * `onLine` sees each line as it arrives, and returns false for one that need not be collected.
+ * Never rejects.
  */
 export function runCli(
   bin: string,
   args: string[],
-  options: { cwd?: string; timeoutMs?: number; env?: Record<string, string>; signal?: AbortSignal } = {}
+  options: { cwd?: string; timeoutMs?: number; env?: Record<string, string>; signal?: AbortSignal; input?: string; onLine?: (line: string, stream: 'stdout' | 'stderr') => void | false } = {}
 ): Promise<CliResult> {
   return new Promise<CliResult>((resolve) => {
     let stdout = '';
@@ -115,7 +118,8 @@ export function runCli(
       settled = true;
       clearTimeout(timer);
       options.signal?.removeEventListener('abort', onAbort);
-      resolve(result);
+      // Some CLIs colour their errors even when nobody is watching; the text is shown to the user.
+      resolve({ ...result, stdout: stripVTControlCharacters(result.stdout), stderr: stripVTControlCharacters(result.stderr) });
     };
     const onAbort = () => {
       killTree(proc);
@@ -131,7 +135,7 @@ export function runCli(
     try {
       proc = spawnCli(bin, args, {
         cwd: options.cwd,
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
         env: options.env ? { ...process.env, ...options.env } : process.env
       });
     } catch (err: any) {
@@ -145,9 +149,26 @@ export function runCli(
     }, options.timeoutMs ?? 120000);
     options.signal?.addEventListener('abort', onAbort, { once: true });
 
-    proc.stdout?.on('data', (d) => { stdout += d.toString(); });
-    proc.stderr?.on('data', (d) => { stderr += d.toString(); });
-    proc.on('close', (code) => finish({ stdout, stderr, code: code ?? 0, timedOut: false }));
+    proc.stdin?.on('error', () => {});
+    proc.stdin?.end(options.input);
+
+    const collect = (stream: 'stdout' | 'stderr') => {
+      const keep = (text: string) => { if (stream === 'stdout') stdout += text; else stderr += text; };
+      const line = (text: string, end: string) => { if (options.onLine!(text, stream) !== false) keep(text + end); };
+      let rest = '';
+      proc[stream]?.setEncoding('utf8').on('data', (d: string) => {
+        if (!options.onLine) return keep(d);
+        const lines = (rest + d).split('\n');
+        rest = lines.pop()!;
+        for (const text of lines) line(text, '\n');
+      });
+      return () => { if (rest) line(rest, ''); };
+    };
+    const flush = [collect('stdout'), collect('stderr')];
+    proc.on('close', (code) => {
+      if (!settled) for (const last of flush) last();
+      finish({ stdout, stderr, code: code ?? 0, timedOut: false });
+    });
     proc.on('error', (err) => finish({ stdout, stderr: err.message, code: 1, timedOut: false, spawnError: err.message }));
   });
 }

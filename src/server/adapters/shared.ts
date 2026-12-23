@@ -4,6 +4,7 @@ import { AgentHealthStatus } from '../../shared/types.ts';
 import { HarnessId } from '../../shared/board.ts';
 import { config } from '../config.ts';
 import { findOnPath, runCli } from '../process-utils.ts';
+import type { TurnRequest } from './types.ts';
 
 const DEFAULT_BINARIES: Partial<Record<HarnessId, string>> = { cursor: 'cursor-agent' };
 
@@ -60,7 +61,8 @@ export async function versionProbe(harness: HarnessId, name: string, bin: string
   };
 }
 
-const LIMIT_PATTERNS = [/usage limit/i, /rate limit/i, /limit reached/i, /hit your (usage )?limit/i, /quota exceeded/i, /out of (usage|credits)/i];
+// Claude Code names the window that ran out: "You've hit your session limit", "weekly limit".
+const LIMIT_PATTERNS = [/usage limit/i, /rate limit/i, /limit reached/i, /hit your (\w+ )?limit/i, /quota exceeded/i, /out of (usage|credits)/i];
 const LOGIN_PATTERNS = [/not logged in/i, /please run .*login/i, /failed to authenticate/i, /oauth (token|session).*(expired|invalid)/i, /invalid api key/i, /unauthorized/i];
 
 /** Lines of CLI output searched for limit and login messages. */
@@ -114,4 +116,13 @@ export function detectUsageLimit(fullOutput: string, now: number = Date.now()): 
 
 export function detectNotLoggedIn(output: string): boolean {
   return tail(output).some(line => LOGIN_PATTERNS.some(p => p.test(line)));
+}
+
+/**
+ * What a turn's CLI has to switch off. A server Smith attaches itself keeps its name: it
+ * replaces the user's server of that name for this turn.
+ */
+export function switchedOff(request: Pick<TurnRequest, 'off' | 'extraMcpServers'>): { mcpServers: string[]; skills: string[] } {
+  const ours = new Set(['board', ...(request.extraMcpServers || []).map(s => s.id)]);
+  return { mcpServers: (request.off?.mcpServers || []).filter(name => !ours.has(name)), skills: request.off?.skills || [] };
 }

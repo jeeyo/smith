@@ -6,10 +6,12 @@ import { modelDiscoveryEngine } from '../model-discovery.ts';
 import { costEngine } from '../cost-engine.ts';
 import { agentHealthEngine } from '../agent-health.ts';
 import { ptyManager } from '../pty-manager.ts';
+import { VERSION } from '../version.ts';
 import { findOnPath } from '../process-utils.ts';
-import { HARNESSES } from '../adapters/index.ts';
+import { HARNESSES, getAgentAdapter, isHarness } from '../adapters/index.ts';
 import { scheduler } from '../scheduler.ts';
-import { listBranches, listFolders } from '../workspace.ts';
+import { listBranches, listFolders, localPath } from '../workspace.ts';
+import { listCliTools } from '../cli-tools.ts';
 
 export const systemRouter = Router();
 
@@ -25,20 +27,37 @@ systemRouter.get('/system/branches', async (req, res) => {
   } catch (err: any) { res.status(400).json({ error: err.message }); }
 });
 
-const VERSION = process.env.npm_package_version || '0.3.0';
+/** The MCP servers and skills the user's agent CLIs have in a repository, for picking among them. */
+systemRouter.get('/system/cli-tools', async (req, res) => {
+  try {
+    if (typeof req.query.path !== 'string' || !req.query.path.trim()) return res.status(400).json({ error: 'Repository path is required.' });
+    const repo = localPath(req.query.path.trim());
+    await listBranches(repo); // Refuses anything that is not a repository.
+    const asked = typeof req.query.agents === 'string' ? req.query.agents.split(',').filter(Boolean) : HARNESSES.filter(h => getAgentAdapter(h).isInstalled());
+    const unknown = asked.find(h => !isHarness(h));
+    if (unknown) return res.status(400).json({ error: `Unknown CLI: ${unknown}` });
+    res.json({ clis: await listCliTools(Array.from(new Set(asked)).filter(isHarness), repo, req.query.refresh === 'true') });
+  } catch (err: any) { res.status(400).json({ error: err.message }); }
+});
 
-systemRouter.post('/system/pty/create', (req, res) => {
-  const { command, cwd } = req.body || {};
+
+systemRouter.get('/system/pty', (_req, res) => {
+  res.json({ terminals: ptyManager.list() });
+});
+
+/** `command` is another shell than the user's; `run` is a command to start with. */
+systemRouter.post('/system/pty/create', async (req, res) => {
+  const { command, cwd, run } = req.body || {};
   if (command !== undefined && typeof command !== 'string') {
     return res.status(400).json({ error: 'command must be a string' });
   }
+  if (run !== undefined && typeof run !== 'string') return res.status(400).json({ error: 'run must be a string' });
   const targetCwd = typeof cwd === 'string' && cwd ? cwd : config.homeDir;
   if (!fs.existsSync(targetCwd) || !fs.statSync(targetCwd).isDirectory()) {
     return res.status(400).json({ error: `cwd does not exist: ${targetCwd}` });
   }
   const ptyId = `pty-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
-  const pty = ptyManager.createPTY(ptyId, 'system', targetCwd, command);
-  res.json({ ptyId, cwd: targetCwd, command: pty.shell });
+  res.json(await ptyManager.createPTY(ptyId, targetCwd, { shell: command, run }));
 });
 
 systemRouter.delete('/system/pty/:ptyId', (req, res) => {

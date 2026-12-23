@@ -1,9 +1,11 @@
+import { stripVTControlCharacters } from 'node:util';
+import { brief } from './activity.ts';
 import type { ResolvedServer } from '../catalog.ts';
 import { AgentAdapter, TurnRequest, TurnResult } from './types.ts';
 import { AgentHealthStatus } from '../../shared/types.ts';
 import { HarnessId } from '../../shared/board.ts';
 import { runCli } from '../process-utils.ts';
-import { binaryInstalled, configuredBinary, detectNotLoggedIn, detectUsageLimit, versionProbe } from './shared.ts';
+import { binaryInstalled, configuredBinary, detectNotLoggedIn, detectUsageLimit, switchedOff, versionProbe } from './shared.ts';
 
 export class CodexAdapter implements AgentAdapter {
   readonly agentId: HarnessId = 'codex';
@@ -21,6 +23,17 @@ export class CodexAdapter implements AgentAdapter {
     return versionProbe('codex', this.name, this.getBinaryPath(), 'Install the Codex CLI, or set its path in App Settings.');
   }
 
+  /** The servers Codex has for this directory, asked only if some are to be left out. */
+  private async serverKinds(request: TurnRequest): Promise<Map<string, string>> {
+    if (switchedOff(request).mcpServers.length === 0) return new Map();
+    const res = await runCli(this.getBinaryPath(), ['mcp', 'list', '--json'], { cwd: request.cwd, timeoutMs: 20_000, signal: request.signal });
+    try {
+      return new Map((JSON.parse(res.stdout) as any[]).map(s => [String(s.name), String(s.transport?.type)]));
+    } catch {
+      return new Map();
+    }
+  }
+
   /**
    * `codex exec` with the board attached through per-run config overrides. The bearer token is
    * passed in an environment variable so it never appears in the process arguments.
@@ -29,24 +42,29 @@ export class CodexAdapter implements AgentAdapter {
    * requirements instead of asking to disable protections for the whole machine.
    */
   async runTurn(request: TurnRequest): Promise<TurnResult> {
-    const env: Record<string, string> = {};
-    const name = request.mcp.name || 'board';
-    if (request.mcp.token) env.SMITH_BOARD_TOKEN = request.mcp.token;
+    const env: Record<string, string> = { SMITH_BOARD_TOKEN: request.mcp.token };
     const args = [
       'exec',
       '--skip-git-repo-check',
       '--approve-for-me',
       '-m', request.model,
-      '-c', `mcp_servers.${name}.url=${JSON.stringify(request.mcp.url)}`,
-      ...(request.mcp.token ? ['-c', `mcp_servers.${name}.bearer_token_env_var="SMITH_BOARD_TOKEN"`] : []),
-      ...extraServerOverrides((request.extraMcpServers || []).filter(s => s.id !== name), env),
+      '-c', `mcp_servers.board.url=${JSON.stringify(request.mcp.url)}`,
+      '-c', 'mcp_servers.board.bearer_token_env_var="SMITH_BOARD_TOKEN"',
+      ...extraServerOverrides(request.extraMcpServers || [], env),
+      ...offOverrides(request, await this.serverKinds(request)),
       request.prompt
     ];
     const res = await runCli(this.getBinaryPath(), args, {
       cwd: request.cwd,
       timeoutMs: request.timeoutMs,
       env,
-      signal: request.signal
+      signal: request.signal,
+      // Codex tells its progress as text on stderr, and only the answer goes to stdout.
+      onLine: (line, stream) => {
+        const text = brief(stripVTControlCharacters(line));
+        // It starts by repeating what it was told.
+        if (stream === 'stderr' && text && !request.prompt.includes(line.trim())) request.onActivity?.({ text, problem: /\b(retrying|reconnecting)\b/i.test(text) });
+      }
     });
     return plainResult('Codex', res);
   }
@@ -78,6 +96,20 @@ export function extraServerOverrides(servers: ResolvedServer[], environment: Rec
       out.push('-c', `mcp_servers.${s.id}.env={${table}}`);
     }
   }
+  return out;
+}
+
+/**
+ * Overrides for one run that leave out what the session does not use. Codex refuses to start on
+ * an override that makes no complete server: `enabled` alone is not enough for one that a plugin
+ * brings, the kind must match one in config.toml, and one that is gone must not be named.
+ */
+export function offOverrides(request: Pick<TurnRequest, 'off' | 'extraMcpServers'>, kinds: Map<string, string>): string[] {
+  const off = switchedOff(request);
+  const out = off.mcpServers
+    .filter(name => kinds.has(name) && /^[A-Za-z0-9_-]+$/.test(name))
+    .flatMap(name => ['-c', `mcp_servers.${name}={${kinds.get(name) === 'stdio' ? 'command="true"' : 'url="http://127.0.0.1"'},enabled=false}`]);
+  if (off.skills.length > 0) out.push('-c', `skills.config=[${off.skills.map(name => `{name=${JSON.stringify(name)},enabled=false}`).join(',')}]`);
   return out;
 }
 

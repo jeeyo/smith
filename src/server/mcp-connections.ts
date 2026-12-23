@@ -12,6 +12,7 @@ import { config } from './config.ts';
 import { globalMCPs, resolveFor, serversInUse, type ResolvedServer } from './catalog.ts';
 import { getSession } from './session-store.ts';
 import type { CustomMCPServer } from '../shared/types.ts';
+import { VERSION } from './version.ts';
 
 interface Connection {
   serverId: string;
@@ -103,7 +104,7 @@ function resolved(id: string, sessionId?: string): ResolvedServer {
   const server = definition(id, sessionId);
   const session = sessionId ? getSession(sessionId) : undefined;
   if (session) {
-    const custom = { ...session.customizations, plugins: [], mcpServers: { [id]: { ...server, enabled: true, values: session.customizations.mcpServers[id]?.values } } };
+    const custom = { ...session.customizations, mcpServers: { [id]: { ...server, enabled: true, values: session.customizations.mcpServers[id]?.values } } };
     const item = resolveFor(custom, '', session.worktree.path).mcpServers[0];
     if (!item) throw new Error('Complete the server inputs before connecting.');
     return item;
@@ -116,7 +117,7 @@ export async function startOAuth(id: string, sessionId?: string) {
   const server = definition(id, sessionId);
   if (server.transport !== 'http' || server.auth !== 'oauth') throw new Error('Choose an HTTP server with OAuth enabled.');
   const provider = new Provider(server);
-  const client = new Client({ name: 'smith', version: '0.3.0' });
+  const client = new Client({ name: 'smith', version: VERSION });
   const transport = new StreamableHTTPClientTransport(new URL(server.url!), { authProvider: provider, requestInit: { headers: resolved(id, sessionId).headers, signal: AbortSignal.timeout(30000) } });
   try {
     await client.connect(transport, { timeout: 30000 });
@@ -160,7 +161,7 @@ export async function testConnection(id: string, sessionId?: string) {
   const server = definition(id, sessionId);
   const item = resolved(id, sessionId);
   const token = await authorization(server);
-  const client = new Client({ name: 'smith-connection-check', version: '0.3.0' });
+  const client = new Client({ name: 'smith-connection-check', version: VERSION });
   const transport = server.transport === 'http'
     ? new StreamableHTTPClientTransport(new URL(server.url!), { requestInit: { headers: { ...item.headers, ...(token ? { Authorization: `Bearer ${token}` } : {}) } } })
     : new StdioClientTransport({ command: item.command, args: item.args, env: { ...process.env, ...item.env } as Record<string, string>, stderr: 'pipe' });

@@ -9,7 +9,7 @@ import { scheduler } from '../src/server/scheduler.ts';
 import { boardStore } from '../src/server/board-store.ts';
 import { agentHealthEngine } from '../src/server/agent-health.ts';
 import { config } from '../src/server/config.ts';
-import { resolveFor, SECRET_MASK, addSkill, globalSkills } from '../src/server/catalog.ts';
+import { resolveFor, SECRET_MASK, addServer, addSkill, globalSkills } from '../src/server/catalog.ts';
 import { extraServerOverrides } from '../src/server/adapters/codex.adapter.ts';
 import { TurnRequest } from '../src/server/adapters/index.ts';
 import { SessionCustomizations } from '../src/shared/types.ts';
@@ -38,6 +38,12 @@ function makeRepo(): string {
 }
 
 beforeAll(() => {
+  // Smith ships no skills or servers of its own; these stand for ones the user added.
+  addSkill({ id: 'code-review', name: 'Code Review', description: '', instructions: 'Review it.', enabled: true });
+  addSkill({ id: 'api-design', name: 'API Design', description: '', instructions: 'Use problem details.', enabled: true });
+  addServer({ id: 'postgres', name: 'PostgreSQL', command: 'npx', args: ['-y', 'pg', '${POSTGRES_URL}'], enabled: false, inputs: [{ key: 'POSTGRES_URL', label: 'Connection string', secret: true }] });
+  addServer({ id: 'github', name: 'GitHub', command: 'npx', args: ['-y', 'gh'], env: { GITHUB_PERSONAL_ACCESS_TOKEN: '${GITHUB_TOKEN}' }, enabled: false, inputs: [{ key: 'GITHUB_TOKEN', label: 'Token', secret: true }] });
+  addServer({ id: 'filesystem', name: 'Filesystem', command: 'npx', args: ['-y', 'fs', '${WORKDIR}'], enabled: false });
   for (const harness of ['claude', 'codex', 'opencode']) {
     agentHealthEngine.setStatus(harness, { agentId: harness, name: harness, installed: true, authenticated: true, status: 'ready', message: 'ok', lastCheckedAt: Date.now() });
   }
@@ -52,7 +58,6 @@ afterAll(() => {
 describe('resolving skills and servers for one worker', () => {
   const custom: SessionCustomizations = {
     skills: ['code-review', 'api-design'],
-    plugins: [],
     mcpServers: {
       filesystem: { id: 'filesystem', name: 'Filesystem', command: 'npx', args: [], enabled: true },
       github: { id: 'github', name: 'GitHub', command: 'npx', args: [], enabled: true, values: { GITHUB_TOKEN: 'tok-123' } },
@@ -73,17 +78,6 @@ describe('resolving skills and servers for one worker', () => {
     expect(w2.skills.map(s => s.id).sort()).toEqual(['api-design', 'code-review']);
     expect(w2.mcpServers.map(s => s.id)).toEqual(['filesystem']);
   });
-
-  it('expands a plugin into its skills and servers', () => {
-    const viaPlugin = resolveFor(
-      { skills: [], plugins: ['fullstack-pack'], mcpServers: { postgres: { id: 'postgres', name: 'PostgreSQL', command: 'npx', args: [], enabled: false, values: { POSTGRES_URL: 'postgresql://x' } } } },
-      'w1',
-      '/w'
-    );
-    expect(viaPlugin.skills.map(s => s.id).sort()).toEqual(['api-design', 'code-review', 'database-migrations']);
-    expect(viaPlugin.mcpServers.map(s => s.id).sort()).toEqual(['filesystem', 'postgres']);
-    expect(viaPlugin.mcpServers.find(s => s.id === 'postgres')!.args).toContain('postgresql://x');
-  });
 });
 
 describe('Codex', () => {
@@ -103,7 +97,6 @@ describe('catalog', () => {
     addSkill({ id: 'house-style', name: 'House style', description: 'd', instructions: 'Use tabs.', enabled: true });
     const saved = JSON.parse(fs.readFileSync(path.join(config.storageDir, 'catalog.json'), 'utf-8'));
     expect(saved.skills.map((s: any) => s.id)).toContain('house-style');
-    expect(saved.skills.map((s: any) => s.id)).not.toContain('code-review');
     globalSkills.delete('house-style');
   });
 
@@ -122,9 +115,6 @@ describe('session customizations API', () => {
     expect(missing.status).toBe(400);
     expect(missing.body.error).toContain('Connection string');
 
-    const viaPlugin = await request(app).put(`/api/v1/sessions/${id}/customizations`).send({ plugins: ['fullstack-pack'] });
-    expect(viaPlugin.status).toBe(400);
-
     const ok = await request(app)
       .put(`/api/v1/sessions/${id}/customizations`)
       .send({ mcpServers: { postgres: { enabled: true, values: { POSTGRES_URL: 'postgresql://secret' } } } });
@@ -134,7 +124,7 @@ describe('session customizations API', () => {
 
     const again = await request(app)
       .put(`/api/v1/sessions/${id}/customizations`)
-      .send({ mcpServers: { postgres: { enabled: true, values: { POSTGRES_URL: SECRET_MASK } } }, plugins: ['fullstack-pack'] });
+      .send({ mcpServers: { postgres: { enabled: true, values: { POSTGRES_URL: SECRET_MASK } } } });
     expect(again.status).toBe(200);
 
     const stored = JSON.parse(fs.readFileSync(path.join(config.storageDir, 'sessions', `${id}.json`), 'utf-8'));
@@ -169,8 +159,8 @@ describe('session customizations API', () => {
 
     expect(seen['claude-1'].extraMcpServers!.map(s => s.id)).toEqual(['smith', 'filesystem']);
     expect(seen['claude-1'].extraMcpServers![1].args).toContain(seen['claude-1'].cwd);
-    expect(seen['claude-1'].prompt).not.toContain('REST & GraphQL API Design');
+    expect(seen['claude-1'].prompt).not.toContain('API Design');
     expect(seen['codex-1'].extraMcpServers!.map(s => s.id)).toEqual(['smith']);
-    expect(seen['codex-1'].prompt).toContain('REST & GraphQL API Design');
+    expect(seen['codex-1'].prompt).toContain('API Design');
   });
 });

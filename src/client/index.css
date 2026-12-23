@@ -3,10 +3,14 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    color-scheme: dark;
+  }
+
   html,
   body {
-    background-color: #fcfbf8;
-    color: #2f2d2a;
+    background-color: theme('colors.ink.25');
+    color: theme('colors.ink.800');
   }
 
   body {
@@ -19,11 +23,11 @@
   }
 
   ::selection {
-    background: #dcd3f7;
+    background: theme('colors.lav.300');
   }
 
   :focus-visible {
-    outline: 2px solid #c6b8f1;
+    outline: 2px solid theme('colors.lav.400');
     outline-offset: 1px;
   }
 }
@@ -45,11 +49,11 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #e3dfd7;
-  border-radius: 6px;
+  background: theme('colors.ink.200');
+  border-radius: 0;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #ccc7bd;
+  background: theme('colors.ink.300');
 }
 
 /* Markdown Content Styles */
@@ -63,7 +67,7 @@
 }
 
 .markdown-body {
-  color: #2f2d2a;
+  color: theme('colors.ink.800');
   font-size: 0.8125rem;
   line-height: 1.625;
   word-break: break-word;
@@ -85,17 +89,17 @@
 .markdown-body h1 {
   font-size: 1.125rem;
   font-weight: 700;
-  color: #1f1e1c;
+  color: theme('colors.ink.900');
   margin-top: 1rem;
   margin-bottom: 0.5rem;
   padding-bottom: 0.25rem;
-  border-bottom: 1px solid #e3dfd7;
+  border-bottom: 1px solid theme('colors.ink.200');
 }
 
 .markdown-body h2 {
   font-size: 1rem;
   font-weight: 600;
-  color: #1f1e1c;
+  color: theme('colors.ink.900');
   margin-top: 0.875rem;
   margin-bottom: 0.375rem;
 }
@@ -103,7 +107,7 @@
 .markdown-body h3 {
   font-size: 0.875rem;
   font-weight: 600;
-  color: #1f1e1c;
+  color: theme('colors.ink.900');
   margin-top: 0.75rem;
   margin-bottom: 0.25rem;
 }
@@ -134,23 +138,23 @@
 .markdown-body code:not(pre code) {
   font-family: 'JetBrains Mono', monospace;
   font-size: 0.8em;
-  background-color: #ece7fb;
-  color: #5946a0;
+  background-color: theme('colors.lav.100');
+  color: theme('colors.lav.700');
   padding: 0.12em 0.4em;
-  border-radius: 5px;
+  border-radius: 2px;
 }
 
 .markdown-body pre {
   font-family: 'JetBrains Mono', monospace;
   font-size: 0.8125rem;
-  background-color: #f7f5f1;
-  border: 1px solid #efece6;
-  border-radius: 0.5rem;
+  background-color: theme('colors.ink.50');
+  border: 1px solid theme('colors.ink.200');
+  border-radius: 3px;
   padding: 0.75rem 1rem;
   margin-top: 0.625rem;
   margin-bottom: 0.625rem;
   overflow-x: auto;
-  color: #2f2d2a;
+  color: theme('colors.ink.800');
 }
 
 .markdown-body pre code {
@@ -162,22 +166,22 @@
 }
 
 .markdown-body blockquote {
-  border-left: 3px solid #dcd3f7;
+  border-left: 3px solid theme('colors.lav.300');
   padding-left: 0.875rem;
-  color: #7d786f;
+  color: theme('colors.ink.500');
   margin-top: 0.5rem;
   margin-bottom: 0.5rem;
   font-style: italic;
 }
 
 .markdown-body a {
-  color: #6f59c2;
+  color: theme('colors.lav.600');
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
 .markdown-body a:hover {
-  color: #5946a0;
+  color: theme('colors.lav.700');
 }
 
 .markdown-body table {
@@ -189,28 +193,28 @@
 }
 
 .markdown-body th {
-  border: 1px solid #e3dfd7;
-  background-color: #f7f5f1;
+  border: 1px solid theme('colors.ink.200');
+  background-color: theme('colors.ink.50');
   padding: 0.375rem 0.625rem;
   font-weight: 600;
   text-align: left;
 }
 
 .markdown-body td {
-  border: 1px solid #e3dfd7;
+  border: 1px solid theme('colors.ink.200');
   padding: 0.375rem 0.625rem;
 }
 
 .markdown-body hr {
   border: none;
-  border-top: 1px solid #e3dfd7;
+  border-top: 1px solid theme('colors.ink.200');
   margin: 1rem 0;
 }
 
 .markdown-body img {
   max-width: 100%;
-  border-radius: 0.5rem;
-  border: 1px solid #e3dfd7;
+  border-radius: 3px;
+  border: 1px solid theme('colors.ink.200');
   margin: 0.5rem 0;
 }
 

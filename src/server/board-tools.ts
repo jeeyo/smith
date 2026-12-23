@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import { Board, BoardError } from './board.ts';
 import { boardStore } from './board-store.ts';
 import { getSession } from './session-store.ts';
+import { planners } from './brainstorm.ts';
 import { worktreeManager } from './worktree-manager.ts';
+import { turnChanges } from './turn-changes.ts';
 import { Card, CardInput, CardPatch, PeerId } from '../shared/board.ts';
 import { Session } from '../shared/types.ts';
 
@@ -38,6 +40,19 @@ const cardFields = {
 };
 
 export const BOARD_TOOLS: ToolDefinition[] = [
+  {
+    name: 'plan_write',
+    description: 'Only while a plan is being worked out with the user: replace the shared draft with a complete new version. Everyone reads the same draft, so keep what is still right in it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        plan: str('The whole plan as Markdown: a "# Title", the goal, the decisions made and why, and a final smith-tasks block with the cards.'),
+        questions: strList('Questions only the user can answer that still stand in the way, all planners\' together, without duplicates. Leave out or pass [] once the plan is clear.'),
+        objection: str('Needed to change a draft another planner finished with no questions left: what is wrong or missing in it.')
+      },
+      required: ['plan']
+    }
+  },
   {
     name: 'board_read',
     description: 'Read the board: every card on one line, the team, what you may claim, and proposals waiting for you. Pass cardId to also get that card in full with its thread.',
@@ -206,6 +221,8 @@ function cardBranchName(session: Session, card: Card): string {
   return `${session.worktree.branch}--${card.id}`;
 }
 
+const HANDS_ON = new Set(['card_submit', 'card_release', 'card_block', 'card_split', 'card_cancel', 'card_delegate', 'ask_user']);
+
 export class BoardTools {
   /** True when the session has a real git worktree, so cards can have their own. */
   async isManaged(session: Session): Promise<boolean> {
@@ -222,6 +239,17 @@ export class BoardTools {
     const { board, session } = this.context(ctx);
     const a = args || {};
     const peer = ctx.peerId;
+
+    // After any of these the card's files may be someone else's, or gone.
+    if (HANDS_ON.has(name)) await turnChanges.mark(session.id, peer, String(a.cardId));
+
+    if (name === 'plan_write') {
+      if (board.data.brainstorm && !planners(board).some(p => p.id === peer)) throw new BoardError('not_allowed', 'Only the strongest workers write the plan. Say in your answer what you would change.');
+      return { ok: true, ...board.writePlan(peer, String(a.plan || ''), Array.isArray(a.questions) ? a.questions.map(String) : [], String(a.objection || '')) };
+    }
+    if (board.data.brainstorm && name !== 'board_read') {
+      throw new BoardError('not_allowed', 'The goal is still being planned with the user. There are no cards to work until they approve the plan; use plan_write.');
+    }
 
     switch (name) {
       case 'board_read':
@@ -335,7 +363,14 @@ export class BoardTools {
       if (card.kind === 'work' && managed) {
         const branch = card.branch || cardBranchName(session, card);
         const dir = await worktreeManager.createCardWorktree(session.repoPath, branch, session.worktree.branch);
+        const conflicts = await worktreeManager.updateCardWorktree(dir, session.worktree.branch, `${card.id}: unfinished work`);
         board.setWorkspace(card.id, branch, dir);
+        if (conflicts.length > 0) {
+          extra = {
+            conflicts,
+            conflictNote: `Earlier work on this card conflicts with cards finished since. Resolve the conflict markers in ${conflicts.join(', ')} before you submit.`
+          };
+        }
       } else if (card.kind === 'merge-conflict' && managed && card.targetId) {
         const target = board.card(card.targetId);
         const branch = target.branch || cardBranchName(session, target);
@@ -360,6 +395,7 @@ export class BoardTools {
     }
 
     const fresh = board.card(card.id);
+    await turnChanges.track(session.id, peerId, fresh);
     return {
       ok: true,
       card: cardView(fresh),
@@ -381,6 +417,10 @@ export class BoardTools {
 
     if (hasBranch && card.owner === peerId && card.state === 'claimed') {
       await worktreeManager.commitAll(card.worktreePath!, `${card.id}: ${card.title}`);
+      const marked = await worktreeManager.conflictMarkers(card.worktreePath!, session.worktree.branch);
+      if (marked.length > 0) {
+        throw new BoardError('invalid', `Conflict markers are left in ${marked.join(', ')}. Resolve them, then submit again.`);
+      }
       diff = await worktreeManager.diffStat(card.worktreePath!, session.worktree.branch);
 
       // The spec is what the user approved; no card may change it.

@@ -1,25 +1,28 @@
+import plugin from 'tailwindcss/plugin';
+
 /** @type {import('tailwindcss').Config} */
 
 /*
- * Smith's palette: warm neutrals ("ink") for text, surfaces and lines, and six soft pastels
- * for meaning. Use 50/100 for fills, 200/300 for borders and pills, 600/700 for text on them.
+ * Smith's palette, on pure black: neutral greys ("ink") for text, surfaces and lines, and six
+ * colours for meaning. The scale runs from dark to light: use 50/100 for fills, 200/300 for
+ * buttons, borders and lines, 400 for dots, 600/700 for text on them. The page is ink-25.
  *   mint     done, ready, success      lav    primary actions, focus, selection
  *   sky      work in progress           butter  waiting, needs you, warnings
  *   peach    review, merge              rose    failures, destructive actions
  */
 const ink = {
-  0: '#FFFFFF',
-  25: '#FCFBF8',
-  50: '#F7F5F1',
-  100: '#EFECE6',
-  200: '#E3DFD7',
-  300: '#CCC7BD',
-  400: '#A29D93',
-  500: '#7D786F',
-  600: '#5E5A53',
-  700: '#46433E',
-  800: '#2F2D2A',
-  900: '#1F1E1C'
+  0: '#0B0B0B',
+  25: '#000000',
+  50: '#121212',
+  100: '#1C1C1C',
+  200: '#2B2B2B',
+  300: '#404040',
+  400: '#8A8A8A',
+  500: '#A0A0A0',
+  600: '#B8B8B8',
+  700: '#D0D0D0',
+  800: '#E8E8E8',
+  900: '#FAFAFA'
 };
 
 export default {
@@ -28,26 +31,39 @@ export default {
     extend: {
       colors: {
         ink,
-        mint: { 50: '#F0FAF4', 100: '#DDF3E5', 200: '#C3E9D2', 300: '#A3DCBB', 400: '#7CC9A0', 500: '#56B183', 600: '#3B8E66', 700: '#2E6F50' },
-        lav: { 50: '#F5F3FD', 100: '#ECE7FB', 200: '#DCD3F7', 300: '#C6B8F1', 400: '#A897E6', 500: '#8B76D8', 600: '#6F59C2', 700: '#5946A0' },
-        sky: { 50: '#F0F7FD', 100: '#DFEEFA', 200: '#C5E0F6', 300: '#A3CDEF', 400: '#7DB6E5', 500: '#5B9BD3', 600: '#3F7EB6', 700: '#336692' },
-        butter: { 50: '#FFFBEC', 100: '#FDF4CC', 200: '#FAE9A3', 300: '#F5DA74', 400: '#ECC94B', 500: '#D4AE2B', 600: '#A6851A', 700: '#7F6514' },
-        peach: { 50: '#FFF5EF', 100: '#FDE8DC', 200: '#FAD4BF', 300: '#F5BB9B', 400: '#EE9E76', 500: '#E07F53', 600: '#BE6338', 700: '#984E2C' },
-        rose: { 50: '#FEF3F5', 100: '#FCE3E8', 200: '#F8CBD5', 300: '#F2A9B9', 400: '#E98299', 500: '#D9617D', 600: '#B94561', 700: '#94374D' }
+        mint: { 50: '#07150E', 100: '#0D2418', 200: '#143826', 300: '#1F5639', 400: '#3FB57C', 500: '#5CC993', 600: '#7AD9A9', 700: '#A3E8C5' },
+        lav: { 50: '#0F0C1B', 100: '#1D1735', 200: '#322659', 300: '#48377F', 400: '#8F78E0', 500: '#A593EA', 600: '#BBACF2', 700: '#D8CFFA' },
+        sky: { 50: '#07121C', 100: '#0C2033', 200: '#13324F', 300: '#1D4C78', 400: '#4C9FE0', 500: '#6CB3EA', 600: '#8CC5F1', 700: '#B3DAF8' },
+        butter: { 50: '#171203', 100: '#282006', 200: '#40330A', 300: '#625010', 400: '#E0B92F', 500: '#E8C64F', 600: '#EFD372', 700: '#F6E3A0' },
+        peach: { 50: '#190D06', 100: '#2C180C', 200: '#472713', 300: '#6B3B1D', 400: '#E88A58', 500: '#EE9F75', 600: '#F3B594', 700: '#F8CFB8' },
+        rose: { 50: '#1A080D', 100: '#2F0F18', 200: '#4B1826', 300: '#712539', 400: '#EA6381', 500: '#F07F98', 600: '#F59DB1', 700: '#FAC0CD' }
       },
       fontFamily: {
         sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'sans-serif'],
         mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace']
       },
+      // A shadow cannot be seen on black, so raised surfaces get a hairline.
       boxShadow: {
-        soft: '0 1px 2px rgba(31, 30, 28, 0.04), 0 4px 16px rgba(31, 30, 28, 0.05)',
-        float: '0 12px 40px rgba(31, 30, 28, 0.12)'
+        soft: `0 0 0 1px ${ink[200]}`,
+        float: `0 0 0 1px ${ink[300]}, 0 16px 48px #000`
       },
+      // Corners are nearly square. rounded-full is for dots, spinners and nothing else.
       borderRadius: {
-        xl: '0.875rem',
-        '2xl': '1.125rem'
+        sm: '1px',
+        DEFAULT: '2px',
+        md: '2px',
+        lg: '3px',
+        xl: '4px',
+        '2xl': '4px'
       }
     }
   },
-  plugins: []
+  plugins: [
+    // How much room the session view has, which the window does not tell: the sidebar and a
+    // terminal at the right take some of it. GoalChat measures it and sets data-room.
+    plugin(({ addVariant }) => {
+      addVariant('wide', '[data-room~="wide"] &');
+      addVariant('roomy', '[data-room~="roomy"] &');
+    })
+  ]
 };

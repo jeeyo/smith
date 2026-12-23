@@ -83,6 +83,15 @@ boardRouter.post('/sessions/:id/board/resume', (req, res) => {
   res.json({ status: board.data.goal.status });
 });
 
+/** Lets finished work in whose review nobody can do now. In Thorough mode it waits until the user says so. */
+boardRouter.post('/sessions/:id/board/reviews/waive', (req, res) => {
+  const session = getSession(req.params.id);
+  if (!session) return res.status(404).json({ error: 'Session not found' });
+  const waived = scheduler.board(session.id).waiveReviews('user');
+  if (waived === 0) return res.status(400).json({ error: 'No review is waiting for a worker that cannot run.' });
+  res.json({ status: 'waived', reviews: waived });
+});
+
 /** Review mode and limits. A new review mode applies to cards submitted from now on. */
 boardRouter.put('/sessions/:id/board/settings', (req, res) => {
   const session = getSession(req.params.id);

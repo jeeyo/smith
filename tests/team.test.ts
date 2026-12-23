@@ -560,7 +560,8 @@ describe('A harness that fails to log in', () => {
     expect(board.data.goal.waitingReason).toContain('Managed policy rejects');
     expect(board.cards()[0].state).toBe('ready');
     expect(board.cards()[0].bounces).toBe(0);
-    expect(agentHealthEngine.get('codex')?.status).toBe('error');
+    // The cause may be this worker's model, so other workers on the CLI are not condemned.
+    expect(agentHealthEngine.get('codex')?.status).toBe('ready');
   });
 
   it('stops being scheduled, tells the user what the CLI said, and resumes after a re-check', async () => {
@@ -584,7 +585,7 @@ describe('A harness that fails to log in', () => {
     expect(board.data.goal.waitingReason).toContain('Please run /login');
     expect(board.cards()[0].state).toBe('ready');
     expect(board.cards()[0].bounces).toBe(0);
-    expect(sessionChat.history(session.id).some(m => m.content.includes('Please run /login'))).toBe(true);
+    expect(sessionChat.history(session.id).some(m => m.kind === 'waiting' && m.content.includes('Please run /login'))).toBe(true);
 
     // Nothing more is attempted while the CLI is marked not ready.
     scheduler.poke(session.id);

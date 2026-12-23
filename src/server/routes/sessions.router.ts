@@ -6,12 +6,15 @@ import { worktreeManager } from '../worktree-manager.ts';
 import { costEngine } from '../cost-engine.ts';
 import { sessionStore, getSession } from '../session-store.ts';
 import { boardStore } from '../board-store.ts';
+import { stateOf } from '../session-state.ts';
 import { boardTools } from '../board-tools.ts';
 import { sessionChat } from '../session-chat.ts';
 import { scheduler } from '../scheduler.ts';
 import { startGoal, syncPeers } from '../team.ts';
 import { isHarness } from '../adapters/index.ts';
 import { SAFE_ID, maskCustomizations, serverDefinition, customizationProblems } from '../catalog.ts';
+import { withTeam } from '../team-presets.ts';
+import { parseCliOff } from '../cli-tools.ts';
 import { listBranches, localPath } from '../workspace.ts';
 
 export const sessionsRouter = Router();
@@ -47,6 +50,7 @@ export function withCost(session: Session) {
   const cost = costEngine.getSessionCost(session.id);
   return {
     ...session,
+    state: stateOf(session),
     customizations: maskCustomizations(session.customizations),
     cost: {
       currency: 'USD' as const,
@@ -84,6 +88,7 @@ export async function createSession(input: SessionCreateInput): Promise<Session>
   }
   input = { ...input, name: input.name.trim(), repoPath: localPath(input.repoPath.trim()) };
   const branches = await listBranches(input.repoPath);
+  input = await withTeam(input, input.repoPath);
   const baseBranch = input.baseBranch || branches.defaultBranch;
   if (!baseBranch) throw new Error('The repository needs at least one committed branch.');
 
@@ -94,7 +99,8 @@ export async function createSession(input: SessionCreateInput): Promise<Session>
 
   const agents = buildWorkers(input.agents);
   const customizations: Session['customizations'] = {
-    plugins: input.plugins || [], skills: input.skills || [],
+    off: parseCliOff(input.off),
+    skills: input.skills || [],
     mcpServers: Object.fromEntries((input.customMcpServers || []).map(s => { const definition = serverDefinition(s); return [definition.id, definition]; }))
   };
   const problems = customizationProblems(customizations);
@@ -110,6 +116,7 @@ export async function createSession(input: SessionCreateInput): Promise<Session>
     agents,
     reviewMode: REVIEW_MODES.includes(input.reviewMode as ReviewMode) ? (input.reviewMode as ReviewMode) : 'normal',
     customizations,
+    ...(typeof input.startedBy === 'string' && input.startedBy.trim() ? { startedBy: input.startedBy.trim().slice(0, 60) } : {}),
     createdAt: Date.now(),
     updatedAt: Date.now()
   };
@@ -128,6 +135,13 @@ export async function createSession(input: SessionCreateInput): Promise<Session>
 sessionsRouter.post('/sessions', async (req, res) => {
   try { res.status(201).json(withCost(await createSession(req.body))); }
   catch (err: any) { res.status(400).json({ error: err.message }); }
+});
+
+/** Finished sessions whose branch would add nothing to its base any more. Deleting one loses no work. */
+sessionsRouter.get('/sessions/merged', async (_req, res) => {
+  const finished = sessionStore.list().filter(s => ['completed', 'failed'].includes(stateOf(s)) && !scheduler.isBusy(s.id));
+  const merged = await Promise.all(finished.map(s => worktreeManager.nothingToMerge(s.repoPath, s.worktree.path, s.worktree.branch, s.worktree.baseBranch || 'main')));
+  res.json({ sessionIds: finished.filter((_, i) => merged[i]).map(s => s.id) });
 });
 
 sessionsRouter.get('/sessions/:id', (req, res) => {

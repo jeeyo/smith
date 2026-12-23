@@ -7,6 +7,10 @@ vi.mock('dompurify', () => ({ default: { sanitize: (html: string) => html } }));
 vi.mock('mermaid', () => ({ default: { initialize: () => {}, render: async () => ({ svg: '' }) } }));
 
 import { BoardView, CardDetail } from '../src/client/components/BoardView.tsx';
+import { findCommands } from '../src/client/components/CommandPalette.tsx';
+import { PatchView } from '../src/client/components/FilesPanel.tsx';
+import { Sidebar } from '../src/client/components/Sidebar.tsx';
+import { newsIn } from '../src/client/notifications.ts';
 import { MarkdownContent } from '../src/client/components/MarkdownContent.tsx';
 import { GoalChat } from '../src/client/components/GoalChat.tsx';
 import { NewSessionModal, suggestTier } from '../src/client/components/NewSessionModal.tsx';
@@ -122,7 +126,7 @@ describe('GoalChat', () => {
     worktree: { path: '/repo/.worktrees/smith-feature', branch: 'smith/feature', baseBranch: 'main', isClean: true, dirtyFiles: [] },
     agents: {},
     reviewMode: 'normal',
-    customizations: { plugins: [], skills: [], mcpServers: {} },
+    customizations: { skills: [], mcpServers: {} },
     createdAt: 1,
     updatedAt: 1
   };
@@ -231,5 +235,66 @@ describe('Markdown content', () => {
   it('does not turn a Mermaid example nested in another code fence into a diagram', () => {
     const html = renderToStaticMarkup(<MarkdownContent content={'````markdown\n```mermaid\ngraph TD; A-->B;\n```\n````'}/>);
     expect(html).toContain('language-markdown'); expect(html).not.toContain('Mermaid Diagram');
+  });
+});
+
+describe('Sidebar', () => {
+  const session = (id: string, extra: Partial<Session>): Session => ({
+    id, name: id, repoPath: '/r', macroGoal: '', worktree: { path: '/r/w', branch: `smith/${id}`, baseBranch: 'main' } as Session['worktree'],
+    agents: {}, reviewMode: 'normal', customizations: { skills: [], mcpServers: {} } as Session['customizations'], createdAt: 1, updatedAt: 1, ...extra
+  });
+  it('says which sessions need the user, and keeps those of other agents apart', () => {
+    const sessions = [session('asks', { state: 'needs_answer' }), session('old', { state: 'completed' }), session('new', { state: 'completed' }), session('theirs', { startedBy: 'Codex', state: 'working' })];
+    const html = renderToStaticMarkup(
+      <Sidebar sessions={sessions} currentSession={null} unseen={new Set(['new'])} onSelectSession={noop} onOpenNewSession={noop} onOpenSettings={noop} isSettingsOpen={false} onDeleteSession={noop} isCollapsed={false} onToggleCollapse={noop} agentHealth={{}} />
+    );
+    expect(html.match(/Needs you/g)).toHaveLength(1);
+    expect(html.match(/Finished/g)).toHaveLength(1);
+    expect(html).toContain('From other agents (1)');
+    expect(html).toContain('by Codex');
+  });
+});
+
+describe('Notifications', () => {
+  it('tell what needs the user, and leave out the rest', () => {
+    const message = (kind: any, content: string, extra = {}) => newsIn({ id: 'm', sender: 'board', kind, content, timestamp: 1, ...extra });
+    expect(message('question', '**Format** (c2) needs you:\n\n`JSON` or YAML?')).toEqual({ title: 'needs an answer', body: 'Format (c2) needs you: JSON or YAML?' });
+    expect(message('reply', 'Yes.', { sender: 'agent', peer: 'claude-1' })?.title).toBe('has an answer from @claude-1');
+    expect(message('waiting', 'No worker can run.')?.title).toBe('cannot go on right now');
+    expect(message('info', 'Goal started.')).toBeNull();
+    expect(message('goal', 'Build it', { sender: 'user' })).toBeNull();
+  });
+});
+
+describe('Diff comments', () => {
+  it('show on their line, removed lines apart from added ones', () => {
+    const patch = '--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+new\n';
+    const list = [{ file: 'x', line: 1, removed: false, code: 'new', text: 'Rename this' }];
+    const html = renderToStaticMarkup(<PatchView patch={patch} remarks={{ list, save: noop }} />);
+    expect(html.match(/Rename this/g)).toHaveLength(1);
+    expect(html.indexOf('Rename this')).toBeGreaterThan(html.indexOf('new'));
+    expect(renderToStaticMarkup(<PatchView patch={patch} />)).not.toContain('Comment on');
+  });
+});
+
+describe('Command palette', () => {
+  it('lists files only for a search', () => {
+    const commands = [{ id: 'a', label: 'Settings', run: noop }, { id: 'f', label: 'settings.ts', detail: 'src/', onlyFound: true, run: noop }];
+    expect(findCommands(commands, '').map(c => c.id)).toEqual(['a']);
+    expect(findCommands(commands, 'settings').map(c => c.id)).toEqual(['a', 'f']);
+    expect(findCommands(commands, 'src/ sett').map(c => c.id)).toEqual(['f']);
+  });
+
+  const command = (label: string, words = '') => ({ id: label, label, words, run: () => {} });
+  const commands = [command('Create new terminal', 'shell'), command('Hide terminal', 'toggle'), command('New session', 'create'), command('Go to terminal work', 'session')];
+  const labels = (query: string) => findCommands(commands, query).map(c => c.label);
+
+  it('finds commands by any of their words, best match first', () => {
+    expect(labels('')).toEqual(commands.map(c => c.label));
+    expect(labels('new term')[0]).toBe('Create new terminal');
+    expect(labels('terminal')).toEqual(['Create new terminal', 'Hide terminal', 'Go to terminal work']);
+    expect(labels('NEW s')).toEqual(['New session', 'Create new terminal']);
+    expect(labels('shell')).toEqual(['Create new terminal']);
+    expect(labels('nothing')).toEqual([]);
   });
 });

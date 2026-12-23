@@ -2,8 +2,12 @@ import fs from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { Board, WakeReason } from './board.ts';
 import { boardStore } from './board-store.ts';
+import { TurnHistory } from './turn-history.ts';
 import { boardTools } from './board-tools.ts';
 import { worktreeManager } from './worktree-manager.ts';
+import { agreed, isPass, nextSpeaker, planners } from './brainstorm.ts';
+import { turnChanges } from './turn-changes.ts';
+import { sessionChat } from './session-chat.ts';
 import { sessionStore } from './session-store.ts';
 import { issueTurnToken, onToolCall, revokeTurnToken } from './mcp-server.ts';
 import { workerServers } from './mcp-connections.ts';
@@ -13,24 +17,34 @@ import { costEngine } from './cost-engine.ts';
 import { resolveFor } from './catalog.ts';
 import { config } from './config.ts';
 import { Card, Peer, PeerId, TurnRecord } from '../shared/board.ts';
-import { Session } from '../shared/types.ts';
+import { GoalChatMessage, Session } from '../shared/types.ts';
 
 /**
  * Wakes idle peers when there is something for them to look at, and runs their turns.
  * It holds no opinion about the plan: which card a peer takes and what it does with it is
  * the peer's decision, made through the board tools (docs/designs/peer-board.md, section 7).
  *
- * Events: 'turn:started' / 'turn:ended' (TurnRecord).
+ * Events: 'turn:started' / 'turn:activity' / 'turn:ended' (TurnRecord).
  */
 
 /** How often a removed peer with no known reset time is let back in to try again. */
 const REJOIN_RECHECK_MS = 10 * 60_000;
 const TICK_INTERVAL_MS = 30_000;
-const MAX_TURN_HISTORY = 100;
+/** A turn whose activity reads the same is announced again this often, as a sign of life. */
+const ACTIVITY_INTERVAL_MS = 5000;
 /** Turns in a row a peer may end without touching the board before its card is taken away. */
 const MAX_SILENT_TURNS = 2;
 /** Turns in a row a peer may continue a card without changing its files before it goes back. */
 const MAX_STALLED_TURNS = 3;
+
+/** Times a peer may be shown an unchanged card and leave it before it is not woken for it again. */
+const MAX_LOOKS = 2;
+/** Conversation carried into a turn. */
+const CHAT_MESSAGES = 20;
+const CHAT_MESSAGE_CHARS = 1500;
+/** In plan mode the conversation is the work, so much more of it is carried. */
+const PLANNING_MESSAGES = 80;
+const PLANNING_MESSAGE_CHARS = 8000;
 
 /** Changes when a card's files change; without a git worktree, when the card itself does. */
 async function progressMark(card: Card | undefined): Promise<string | undefined> {
@@ -41,22 +55,44 @@ async function progressMark(card: Card | undefined): Promise<string | undefined>
 
 export type TurnRunner = (peer: Peer, request: TurnRequest) => Promise<TurnResult>;
 
+/** Why a turn runs: the board has something for the peer, or the user wrote to it. */
+type TurnReason = WakeReason | { kind: 'message'; messages: GoalChatMessage[] } | { kind: 'planning'; round: number; revision: number };
+
 interface RunningTurn {
   record: TurnRecord;
+  /** Board.offerKey of the suggested card when the turn started. */
+  cardKey?: string;
+  messages?: GoalChatMessage[];
+  /** Set on a turn in plan mode: what there was to see when it began. */
+  planning?: { round: number; revision: number };
   toolCalls: number;
+  /** When its activity was last announced. */
+  announcedAt?: number;
+  /** It has claimed a card, so the one suggested to it is free for others. */
+  claimed?: boolean;
   abort: AbortController;
 }
 
 export class Scheduler extends EventEmitter {
   private running: Map<string, Map<PeerId, RunningTurn>> = new Map();
-  private history: Map<string, TurnRecord[]> = new Map();
+  private history = new TurnHistory();
   private rotation: Map<string, number> = new Map();
   private silentTurns: Map<string, number> = new Map();
   private stalledTurns: Map<string, { peer: PeerId; turns: number }> = new Map();
+  /** Cards a peer was shown and left, by `session:peer:card`. In memory: a restart asks once more. */
+  private left: Map<string, { key: string; looks: number; said: string }> = new Map();
+  /**
+   * Workers whose CLI exits before reaching the board, by `session:harness:model`, with what it
+   * said. The cause may be this model or this session's setup, so it does not condemn the CLI.
+   * Cleared when a turn succeeds or the user re-checks the CLIs.
+   */
+  private outages: Map<string, string> = new Map();
+  private stopped = false;
+  /** Sessions being deleted. Removing their folders takes a while, and no turn may start meanwhile. */
+  private forgotten: Set<string> = new Set();
   private pending: Set<string> = new Set();
   private ticking: Set<string> = new Set();
   private timer?: NodeJS.Timeout;
-  private nextTurn = 1;
 
   /** Replaced in tests to run scripted peers instead of real CLIs. */
   turnRunner: TurnRunner = (peer, request) => getAgentAdapter(peer.harness).runTurn(request);
@@ -67,18 +103,25 @@ export class Scheduler extends EventEmitter {
   private wired = false;
 
   start() {
+    this.stopped = false;
     if (!this.wired) {
       this.wired = true;
       boardStore.on('changed', ({ sessionId }) => this.poke(sessionId));
-      onToolCall(ctx => {
+      onToolCall((ctx, tool, ok) => {
         const turn = this.running.get(ctx.sessionId)?.get(ctx.peerId);
-        if (turn) turn.toolCalls += 1;
+        if (!turn) return;
+        turn.toolCalls += 1;
+        if (tool === 'card_claim' && ok) {
+          turn.claimed = true;
+          this.poke(ctx.sessionId);
+        }
       });
     }
     if (!this.timer) {
       this.timer = setInterval(() => {
         for (const session of sessionStore.list()) {
-          if (boardStore.has(session.id) && boardStore.get(session.id).data.goal.status === 'running') {
+          const data = boardStore.has(session.id) ? boardStore.get(session.id).data : undefined;
+          if (data?.goal.status === 'running' || data?.brainstorm) {
             this.poke(session.id);
           }
         }
@@ -87,9 +130,18 @@ export class Scheduler extends EventEmitter {
     }
   }
 
+  /**
+   * Starts no more turns and ends the running ones. They are aborted rather than left to fail,
+   * so a quit does not count against their cards and the same peers carry on after a restart.
+   */
   stop() {
+    this.stopped = true;
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
+    for (const turns of this.running.values()) {
+      for (const turn of turns.values()) turn.abort.abort();
+    }
+    this.running.clear();
   }
 
   /** Asks for a pass over a session's board. Calls made close together are merged into one. */
@@ -104,6 +156,7 @@ export class Scheduler extends EventEmitter {
 
   /** Re-examines every running goal, for example after the agent CLIs were re-checked. */
   pokeAll() {
+    this.outages.clear();
     for (const session of sessionStore.list()) {
       if (boardStore.has(session.id)) this.poke(session.id);
     }
@@ -114,7 +167,7 @@ export class Scheduler extends EventEmitter {
   }
 
   recentTurns(sessionId: string): TurnRecord[] {
-    return this.history.get(sessionId) || [];
+    return this.history.list(sessionId);
   }
 
   /** True while any turn of the session is in flight. */
@@ -124,13 +177,74 @@ export class Scheduler extends EventEmitter {
 
   /** Drops a deleted session, stopping its turns so they cannot write to its board again. */
   forget(sessionId: string) {
+    this.forgotten.add(sessionId);
     for (const turn of this.running.get(sessionId)?.values() || []) turn.abort.abort();
     this.running.delete(sessionId);
     this.history.delete(sessionId);
     this.rotation.delete(sessionId);
-    for (const key of this.stalledTurns.keys()) {
-      if (key.startsWith(`${sessionId}:`)) this.stalledTurns.delete(key);
+    for (const map of [this.stalledTurns, this.left, this.outages]) {
+      for (const key of map.keys()) {
+        if (key.startsWith(`${sessionId}:`)) map.delete(key);
+      }
     }
+  }
+
+  /** The session's board, told which of its peers can run now. */
+  board(sessionId: string): Board {
+    const board = boardStore.get(sessionId);
+    board.canRun = peer => this.problem(sessionId, peer) === undefined;
+    return board;
+  }
+
+  /** In plan mode: gives the next planner the word, or shows the user the draft once all have had theirs. */
+  private plan(session: Session, board: Board, busy: Set<PeerId>) {
+    const talk = board.data.brainstorm;
+    if (!talk) return;
+    if (Array.from(this.running.get(session.id)?.values() || []).some(t => t.planning)) return;
+    for (const peer of board.peersDueToRejoin(REJOIN_RECHECK_MS)) board.rejoin(peer.id);
+
+    const next = nextSpeaker(board);
+    if (next) {
+      // One that is answering a question of its own is waited for; the end of that turn wakes this again.
+      if (busy.has(next.id)) return;
+      this.startTurn(session, board, next, { kind: 'planning', round: talk.round, revision: talk.plan?.revision || 0 });
+      busy.add(next.id);
+      return;
+    }
+    if (planners(board).length === 0 || !talk.plan || talk.announced === talk.plan.revision) return;
+    const { revision, questions, text } = talk.plan;
+    const title = text.match(/^#\s+(.+)$/m)?.[1].trim() || 'The plan';
+    const seen = agreed(board).map(id => `@${id}`).join(', ');
+    board.planAnnounced();
+    sessionChat.post(session.id, {
+      sender: 'board',
+      kind: 'plan',
+      planRevision: revision,
+      content:
+        questions.length > 0
+          ? `**${title}** (draft ${revision}). Before it is clear, the team needs to know:\n\n${questions.map((q, i) => `${i + 1}. ${q}`).join('\n')}`
+          : `**${title}** (draft ${revision}) is ready${seen ? `; ${seen} stand${seen.includes(',') ? '' : 's'} behind it` : ''}. Start implementing, or say what to change.`
+    });
+  }
+
+  private outageKey(sessionId: string, peer: Peer): string {
+    return `${sessionId}:${peer.harness}:${peer.model}`;
+  }
+
+  /** Why a peer cannot run a turn now, if it cannot. */
+  private problem(sessionId: string, peer: Peer): string | undefined {
+    if (!this.harnessReady(peer)) return agentHealthEngine.get(peer.harness)?.message || `${peer.harness} is not ready.`;
+    return this.outages.get(this.outageKey(sessionId, peer));
+  }
+
+  /** Tells the user about a worker that dropped out while others carry on. With nobody left, the goal's waiting reason says it. */
+  private announceProblem(board: Board, peer: Peer) {
+    if (board.workingPeers().length === 0) return;
+    sessionChat.post(board.sessionId, {
+      sender: 'board',
+      kind: 'info',
+      content: `@${peer.id} cannot work: ${this.problem(board.sessionId, peer)}\n\nThe others carry on without it. Once it is fixed, press Re-check in the top bar.`
+    });
   }
 
   private harnessReady(peer: Peer): boolean {
@@ -138,7 +252,51 @@ export class Scheduler extends EventEmitter {
     return !health || health.status === 'ready';
   }
 
+  /** True when the peer has been shown this card as it stands now and did not take it. */
+  private hasLeft(sessionId: string, peerId: PeerId, board: Board, card: Card): boolean {
+    const seen = this.left.get(`${sessionId}:${peerId}:${card.id}`);
+    return !!seen && seen.looks >= MAX_LOOKS && seen.key === board.offerKey(card);
+  }
+
+  /** Starts a turn for each idle peer the user has written to, whatever state the goal is in. */
+  private answerMessages(session: Session, board: Board, busy: Set<PeerId>) {
+    for (const peer of Object.values(board.data.peers)) {
+      if (busy.has(peer.id)) continue;
+      const messages = sessionChat.unanswered(session.id, peer.id);
+      if (messages.length === 0) continue;
+      const health = agentHealthEngine.get(peer.harness);
+      const away =
+        peer.status !== 'active'
+          ? `it is away: ${peer.removed?.reason || 'usage limit'}`
+          : !this.harnessReady(peer)
+          ? health?.message || `${peer.harness} is not ready`
+          : undefined;
+      if (away) {
+        this.reply(session.id, peer.id, messages, `@${peer.id} cannot answer: ${away}`, false);
+        continue;
+      }
+      // What the user says may change its mind about cards it left.
+      for (const key of this.left.keys()) {
+        if (key.startsWith(`${session.id}:${peer.id}:`)) this.left.delete(key);
+      }
+      const held = board.cards().find(c => c.owner === peer.id && c.state === 'claimed');
+      this.startTurn(session, board, peer, { kind: 'message', messages }, held?.id);
+      busy.add(peer.id);
+    }
+  }
+
+  private reply(sessionId: string, peerId: PeerId, messages: GoalChatMessage[], content: string, ok: boolean) {
+    sessionChat.post(sessionId, {
+      sender: ok ? 'agent' : 'board',
+      kind: ok ? 'reply' : 'error',
+      peer: peerId,
+      replyTo: messages.map(m => m.id),
+      content
+    });
+  }
+
   async tick(sessionId: string): Promise<void> {
+    if (this.stopped || this.forgotten.has(sessionId)) return;
     if (this.ticking.has(sessionId)) {
       // A pass is already running; make sure another follows it.
       this.pending.delete(sessionId);
@@ -147,8 +305,7 @@ export class Scheduler extends EventEmitter {
     }
     const session = sessionStore.get(sessionId);
     if (!session || !boardStore.has(sessionId)) return;
-    const board = boardStore.get(sessionId);
-    if (board.data.goal.status !== 'running') return;
+    const board = this.board(sessionId);
 
     this.ticking.add(sessionId);
     try {
@@ -156,20 +313,28 @@ export class Scheduler extends EventEmitter {
       this.running.set(sessionId, running);
       const busy = new Set(running.keys());
 
+      this.answerMessages(session, board, busy);
+      this.plan(session, board, busy);
+      if (board.data.goal.status !== 'running') return;
+
+      for (const peer of board.activePeers()) {
+        const problem = busy.has(peer.id) ? undefined : this.problem(sessionId, peer);
+        if (problem) board.standDown(peer.id, problem);
+      }
       board.expireLeases(busy);
       for (const peer of board.peersDueToRejoin(REJOIN_RECHECK_MS)) {
         board.rejoin(peer.id);
       }
 
       // Wake idle peers in rotating order so one fast peer does not take every card.
-      const peers = board.activePeers().filter(p => !busy.has(p.id) && this.harnessReady(p));
+      const peers = board.workingPeers().filter(p => !busy.has(p.id));
       const offset = this.rotation.get(sessionId) || 0;
       this.rotation.set(sessionId, offset + 1);
       const ordered = peers.map((_, i) => peers[(i + offset) % peers.length]);
 
       // Two peers woken for the same card would race and one would waste its turn, so each
       // is pointed at a different claimable card. It is a hint; the peer may claim another.
-      const hinted = new Set<string>(Array.from(running.values()).map(t => t.record.cardId).filter(Boolean) as string[]);
+      const hinted = new Set<string>(Array.from(running.values()).filter(t => !t.claimed).map(t => t.record.cardId).filter(Boolean) as string[]);
       const stillIdle: PeerId[] = [];
 
       for (const peer of ordered) {
@@ -181,7 +346,7 @@ export class Scheduler extends EventEmitter {
         }
         let cardId: string;
         if (reason.kind === 'claimable') {
-          const free = reason.cardIds.find(id => !hinted.has(id));
+          const free = reason.cardIds.find(id => !hinted.has(id) && !this.hasLeft(sessionId, peer.id, board, board.data.cards[id]));
           if (!free) {
             stillIdle.push(peer.id);
             continue;
@@ -196,9 +361,10 @@ export class Scheduler extends EventEmitter {
 
       board.escalateOrphans(stillIdle, hinted);
 
-      if (this.running.get(sessionId)!.size === 0 && board.data.goal.status === 'running') {
+      if (running.size === 0 && board.data.goal.status === 'running') {
         this.settle(board);
-      } else if (this.running.get(sessionId)!.size > 0) {
+      } else if (Array.from(running.values()).some(t => !t.messages)) {
+        // Answering the user does not move the goal, so it does not end a wait.
         board.setWaiting(undefined);
       }
     } finally {
@@ -227,13 +393,27 @@ export class Scheduler extends EventEmitter {
       return;
     }
 
-    const notReady = active.filter(p => !this.harnessReady(p));
+    const notReady = active.filter(p => !board.canRun(p));
     if (notReady.length === active.length) {
       const names = Array.from(new Set(notReady.map(p => agentHealthEngine.get(p.harness)?.name || p.harness))).join(', ');
-      const details = Array.from(new Set(notReady.map(p => agentHealthEngine.get(p.harness)?.message).filter(Boolean))).join(' ');
+      const details = Array.from(new Set(notReady.map(p => this.problem(board.sessionId, p)))).join(' ');
       board.setWaiting(`No worker can run: ${names} is not ready. ${details} Check login and the binary path in App Settings, then re-check the agent CLIs.`.replace(/\s+/g, ' '));
       return;
     }
+
+    if (!board.reviewsAreRequired() && board.waiveReviews() > 0) return; // The change wakes the scheduler, which merges the work.
+
+    // Everyone who could take these cards has looked and left them. Waking the same peers for the
+    // same cards would go on forever, so the user hears what they said and decides.
+    let asked = false;
+    for (const card of open.filter(c => c.state === 'ready')) {
+      const leavers = active.filter(p => this.hasLeft(board.sessionId, p.id, board, card) && board.claimBlocker(p.id, card) === null);
+      if (leavers.length === 0) continue;
+      const said = leavers.map(p => `@${p.id}: ${this.left.get(`${board.sessionId}:${p.id}:${card.id}`)!.said || '(nothing)'}`).join('\n\n');
+      board.putToUser(card.id, `No worker took this card when it was offered. What they said:\n\n${said}\n\nHow should the team proceed?`);
+      asked = true;
+    }
+    if (asked) return;
 
     if (open.some(c => c.state === 'needs_user')) {
       board.setWaiting('The team is waiting for your answer.');
@@ -244,12 +424,27 @@ export class Scheduler extends EventEmitter {
     if (boardTools.resumeMerges(board.sessionId) > 0) return;
     if (open.some(c => boardTools.isMerging(board.sessionId, c.id))) return;
 
-    // An offer or a merge may still resolve by itself on a later pass.
+    // An offer lapses by itself, on a later pass.
     const now = Date.now();
-    if (open.some(c => (c.offeredTo && c.offeredTo.until > now) || c.state === 'in_review')) {
-      if (open.every(c => c.state === 'in_review' || c.state === 'blocked')) {
-        board.pause(`The team is stuck: ${open.map(c => `${c.id} is ${c.state}`).join(', ')}. Nothing can move without you.`);
-      }
+    if (open.some(c => c.offeredTo && c.offeredTo.until > now)) return;
+
+    const stranded = board.strandedReviews();
+    if (stranded.length > 0) {
+      const why = Object.values(board.data.peers)
+        .map(p => (p.status === 'removed' ? `@${p.id} is away: ${p.removed?.reason || 'usage limit'}` : this.problem(board.sessionId, p) && `@${p.id} cannot work: ${this.problem(board.sessionId, p)}`))
+        .filter(Boolean)
+        .join(' ');
+      board.setWaiting(
+        `${stranded.map(c => c.targetId).join(', ')} ${stranded.length === 1 ? 'is' : 'are'} finished, but nobody can review ${stranded.length === 1 ? 'it' : 'them'}. ${why}\n\nIn Thorough mode the work waits for a reviewer. Choose Merge without review to go on without one.`,
+        true
+      );
+      return;
+    }
+
+    // The remaining cards need a worker that is out of action; they move once it is back.
+    const needed = notReady.filter(p => board.claimableFor(p.id).length > 0);
+    if (needed.length > 0) {
+      board.setWaiting(`The open cards need ${needed.map(p => `@${p.id}, which cannot work: ${this.problem(board.sessionId, p)}`).join(' or ')} Once it is fixed, press Re-check in the top bar.`);
       return;
     }
 
@@ -258,38 +453,54 @@ export class Scheduler extends EventEmitter {
     );
   }
 
-  private startTurn(session: Session, board: Board, peer: Peer, reason: WakeReason, cardId: string) {
+  private startTurn(session: Session, board: Board, peer: Peer, reason: TurnReason, cardId?: string) {
     board.countTurn(peer.id);
 
-    const card = board.data.cards[cardId];
+    const card = cardId ? board.data.cards[cardId] : undefined;
+    // Turns are numbered per session, also after a restart; several may run at once.
+    const known = [...this.recentTurns(session.id), ...this.runningTurns(session.id)].map(t => Number(t.id.slice(1)) || 0);
     const record: TurnRecord = {
-      id: `t${this.nextTurn++}`,
+      id: `t${Math.max(0, ...known) + 1}`,
       sessionId: session.id,
       peer: peer.id,
       harness: peer.harness,
       model: peer.model,
       reason: reason.kind,
-      cardId,
+      cardId: reason.kind === 'message' || reason.kind === 'planning' ? undefined : cardId,
       startedAt: Date.now()
     };
-    const turn: RunningTurn = { record, toolCalls: 0, abort: new AbortController() };
+    const turn: RunningTurn = {
+      record,
+      cardKey: card && board.offerKey(card),
+      messages: reason.kind === 'message' ? reason.messages : undefined,
+      planning: reason.kind === 'planning' ? { round: reason.round, revision: reason.revision } : undefined,
+      toolCalls: 0,
+      abort: new AbortController()
+    };
     this.running.get(session.id)!.set(peer.id, turn);
     this.emit('turn:started', record);
 
     const token = issueTurnToken({ sessionId: session.id, peerId: peer.id });
-    // Only a turn that continues a card it already holds can show whether the card moved.
-    const watched = reason.kind === 'continue' ? card : undefined;
+    // Only a turn on a card the peer already holds can show whether the card moved.
+    const watched = reason.kind === 'continue' || reason.kind === 'proposal' ? card : undefined;
 
     const run = async (): Promise<TurnResult> => {
+      // The session may be deleted, or Smith quit, while a turn is being prepared.
+      turn.abort.signal.throwIfAborted();
       const { cwd, scratch } = await this.turnDirectory(session, peer, reason, card);
+      turn.abort.signal.throwIfAborted();
+      turnChanges.begin(session.id, peer.id);
+      if (card?.owner === peer.id && cwd === card.worktreePath) await turnChanges.track(session.id, peer.id, card);
       const request: TurnRequest = {
-        prompt: buildTurnPrompt(session, board, peer, reason, cardId, scratch),
+        prompt: reason.kind === 'planning' ? buildPlanningPrompt(session, board, peer) : buildTurnPrompt(session, board, peer, reason, cardId, scratch),
         cwd,
         model: peer.model,
         mcp: { url: this.mcpUrl, token },
         timeoutMs: board.data.limits.turnTimeoutMs,
         signal: turn.abort.signal,
-        // Skills and servers are resolved per worker: targets, plugins and ${WORKDIR} differ.
+        onActivity: activity => this.noteActivity(turn, activity),
+        off: session.customizations.off?.[peer.harness],
+        // Skills and servers added in Smith are resolved per worker: targets and ${WORKDIR} differ.
         extraMcpServers: workerServers(session.id, resolveFor(session.customizations, peer.id, cwd).mcpServers)
       };
       return this.turnRunner(peer, request);
@@ -303,9 +514,12 @@ export class Scheduler extends EventEmitter {
       })
       .catch((err): TurnResult => ({ ok: false, text: '', error: err?.message || String(err) }))
       .then(async result => {
-        const after = watched && before !== undefined ? await progressMark(board.data.cards[cardId]).catch(() => undefined) : undefined;
+        const after = watched && before !== undefined ? await progressMark(board.data.cards[watched.id]).catch(() => undefined) : undefined;
+        const holds = (id: string) => !turn.abort.signal.aborted && board.data.cards[id]?.owner === peer.id && board.data.cards[id].state === 'claimed';
+        const changes = await turnChanges.end(session.id, peer.id, holds);
+        if (changes.length > 0) turn.record.changes = changes;
         this.finishTurn(session, board, peer, turn, result);
-        if (watched && before !== undefined && !turn.abort.signal.aborted) this.trackProgress(session, board, peer, cardId, before === after);
+        if (watched && before !== undefined && !turn.abort.signal.aborted) this.trackProgress(session, board, peer, watched.id, before === after);
       })
       .finally(() => {
         revokeTurnToken(token);
@@ -313,12 +527,24 @@ export class Scheduler extends EventEmitter {
       });
   }
 
+  private noteActivity(turn: RunningTurn, { text, problem }: { text?: string; problem?: boolean }) {
+    const { record } = turn;
+    if (turn.abort.signal.aborted || record.endedAt) return;
+    const before = record.activity;
+    // Output without words after a problem means that it is over.
+    const next = text ?? (before?.problem ? 'Thinking' : before?.text);
+    record.activity = { text: next, at: Date.now(), ...(problem ? { problem } : {}) };
+    if (before && next === before.text && Date.now() - (turn.announcedAt || 0) < ACTIVITY_INTERVAL_MS) return;
+    turn.announcedAt = Date.now();
+    this.emit('turn:activity', record);
+  }
+
   /**
    * Where a turn starts. A peer that holds a card starts in its work directory. Otherwise, when
    * the session is a real worktree, it starts in its own scratch checkout of the session branch,
    * so files it writes before claiming a card cannot reach the session branch.
    */
-  private async turnDirectory(session: Session, peer: Peer, reason: WakeReason, card: Card | undefined): Promise<{ cwd: string; scratch: boolean }> {
+  private async turnDirectory(session: Session, peer: Peer, reason: TurnReason, card: Card | undefined): Promise<{ cwd: string; scratch: boolean }> {
     if (reason.kind !== 'claimable' && card?.worktreePath && fs.existsSync(card.worktreePath)) {
       return { cwd: card.worktreePath, scratch: false };
     }
@@ -350,14 +576,41 @@ export class Scheduler extends EventEmitter {
     }
   }
 
+  /** Remembers a card the peer was woken for and left exactly as it was. */
+  private noteLeftCard(sessionId: string, board: Board, peer: Peer, turn: RunningTurn, said: string) {
+    const card = turn.record.cardId ? board.data.cards[turn.record.cardId] : undefined;
+    if (!card) return;
+    const id = `${sessionId}:${peer.id}:${card.id}`;
+    const key = board.offerKey(card);
+    if (card.state !== 'ready' || key !== turn.cardKey) {
+      this.left.delete(id);
+      return;
+    }
+    const seen = this.left.get(id);
+    this.left.set(id, { key, looks: seen?.key === key ? seen.looks + 1 : 1, said });
+  }
+
+  /** Posts what a planner said. Plan mode may have ended meanwhile; its words are still shown. */
+  private saidInPlanning(sessionId: string, board: Board, peer: Peer, seen: { round: number; revision: number }, result: TurnResult) {
+    const text = result.ok ? result.text.trim() : '';
+    if (!result.ok) {
+      sessionChat.post(sessionId, { sender: 'board', kind: 'error', peer: peer.id, content: `@${peer.id} could not take part: ${result.error || 'its turn failed.'}` });
+    } else if (text && !isPass(text)) {
+      sessionChat.post(sessionId, { sender: 'agent', kind: 'reply', peer: peer.id, content: text });
+    }
+    board.spoke(peer.id, seen.round, seen.revision, !result.ok);
+  }
+
   private finishTurn(session: Session, board: Board, peer: Peer, turn: RunningTurn, result: TurnResult) {
     if (turn.abort.signal.aborted) return;
     this.running.get(session.id)?.delete(peer.id);
     const record = turn.record;
     record.endedAt = Date.now();
+    delete record.activity;
     record.summary = (result.ok ? result.text : result.error || result.text || '').slice(0, 500);
     record.outcome = result.usageLimit ? 'usage_limit' : result.timedOut ? 'timeout' : result.ok ? 'ok' : 'failed';
 
+    if (result.ok) this.outages.delete(this.outageKey(session.id, peer));
     if (result.usage) {
       costEngine.recordTurn(session.id, peer.id, peer.model, result.usage, record.cardId);
     }
@@ -369,6 +622,7 @@ export class Scheduler extends EventEmitter {
       board.removeForUsageLimit(peer.harness, peer.model, result.usageLimit.message, result.usageLimit.resetAt);
     } else if (result.notLoggedIn) {
       const current = agentHealthEngine.get(peer.harness);
+      const news = this.harnessReady(peer);
       agentHealthEngine.setStatus(peer.harness, {
         agentId: peer.harness,
         name: current?.name || peer.harness,
@@ -381,24 +635,20 @@ export class Scheduler extends EventEmitter {
         remediation: 'Log in from the in-app terminal, then re-check.',
         lastCheckedAt: Date.now()
       });
+      if (news) this.announceProblem(board, peer);
+    } else if (turn.messages || turn.planning) {
+      // A conversation that went wrong is reported in the chat, not held against a card.
     } else if (!result.ok) {
       board.turnFailed(peer.id, result.error || 'The turn failed');
       // A timeout says the turn was slow, not that the CLI is broken for every peer using it.
       if (turn.toolCalls === 0 && !result.timedOut) {
-        // A rejected CLI invocation cannot fail a card it never claimed. Without a health
-        // gate it is immediately rescheduled until the entire goal budget is exhausted.
-        const current = agentHealthEngine.get(peer.harness);
-        agentHealthEngine.setStatus(peer.harness, {
-          agentId: peer.harness,
-          name: current?.name || peer.harness,
-          installed: current?.installed ?? true,
-          authenticated: current?.authenticated ?? false,
-          binaryPath: current?.binaryPath,
-          status: 'error',
-          message: `${current?.name || peer.harness} failed before reaching the board: ${(result.error || 'no details').slice(0, 300)}`,
-          remediation: 'Check the CLI configuration and error, then re-check the agent CLIs.',
-          lastCheckedAt: Date.now()
-        });
+        // A rejected CLI invocation cannot fail a card it never claimed, so without this the
+        // same worker would be started again at once, without end.
+        const key = this.outageKey(session.id, peer);
+        const news = !this.outages.has(key);
+        const name = agentHealthEngine.get(peer.harness)?.name || peer.harness;
+        this.outages.set(key, `${name} with ${peer.model} failed before reaching the board: ${(result.error || 'no details').slice(0, 300)}`);
+        if (news) this.announceProblem(board, peer);
       }
     } else if (turn.toolCalls === 0) {
       // A turn that never touched the board changed nothing the team can see. Repeated, it
@@ -412,10 +662,16 @@ export class Scheduler extends EventEmitter {
     }
     if (turn.toolCalls > 0) this.silentTurns.set(silentKey, 0);
 
-    const list = this.history.get(session.id) || [];
-    list.push(record);
-    if (list.length > MAX_TURN_HISTORY) list.splice(0, list.length - MAX_TURN_HISTORY);
-    this.history.set(session.id, list);
+    if (turn.planning) {
+      this.saidInPlanning(session.id, board, peer, turn.planning, result);
+    } else if (turn.messages) {
+      const answer = result.ok ? result.text.trim() : '';
+      this.reply(session.id, peer.id, turn.messages, answer || `@${peer.id} could not answer: ${result.error || 'it ended its turn without saying anything.'}`, !!answer);
+    } else if (!result.usageLimit && !result.notLoggedIn) {
+      this.noteLeftCard(session.id, board, peer, turn, record.summary);
+    }
+
+    this.history.add(record);
     this.emit('turn:ended', record);
   }
 }
@@ -453,18 +709,99 @@ function cardDetail(board: Board, card: Card): string {
     .join('\n');
 }
 
+/** What was said before this turn: everything for a turn that answers, only the peer's own exchanges for one that works. */
+function conversationText(sessionId: string, peerId: PeerId, reason: TurnReason): string {
+  const asking = reason.kind === 'message' ? new Set(reason.messages.map(m => m.id)) : undefined;
+  return sessionChat
+    .history(sessionId)
+    .filter(m => (asking ? !asking.has(m.id) : m.to?.includes(peerId) || (m.sender === 'agent' && m.peer === peerId)))
+    .slice(-CHAT_MESSAGES)
+    .map(m => `${speaker(m)}: ${m.content.slice(0, CHAT_MESSAGE_CHARS)}`)
+    .join('\n\n');
+}
+
+function messageInstructions(board: Board, messages: GoalChatMessage[], held?: Card): string {
+  return [
+    '## Answer the user now',
+    ...messages.map(m => `User: ${m.content}`),
+    '',
+    'The text you finish this turn with is posted to the user as your reply. Answer them directly and briefly, in their language. Read the board and the files first if the answer depends on them.',
+    board.data.goal.status === 'running'
+      ? 'If they ask for work or a change of plan, use the board tools: note it on the card it concerns, edit or claim a card, or create one. Then say what you did.'
+      : `The goal is ${board.data.goal.status}, so no card can be worked right now. Reading, reviewing, running commands and explaining need no card: do that now and give the whole result in your reply. If they ask for changes to files, tell them to ${board.data.goal.status === 'paused' ? 'resume the goal' : 'send it with Build selected, or with Plan to think it through first'}.`,
+    held ? `You still hold ${held.id}. You do not have to finish it in this turn; you will be woken again to continue it.` : ''
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+const speaker = (m: GoalChatMessage) => (m.sender === 'user' ? 'User' : m.sender === 'agent' ? `@${m.peer}` : 'Board');
+
+/** What a planner is told for its turn in plan mode. */
+export function buildPlanningPrompt(session: Session, board: Board, peer: Peer): string {
+  const talk = board.data.brainstorm!;
+  const others = planners(board).filter(p => p.id !== peer.id);
+  const again = talk.seen[peer.id]?.round === talk.round;
+  const settled = board.planSettled(peer.id);
+  const talkText = sessionChat
+    .history(session.id)
+    .slice(-PLANNING_MESSAGES)
+    .map(m => `${speaker(m)}: ${m.content.slice(0, PLANNING_MESSAGE_CHARS)}`)
+    .join('\n\n');
+  const workers = Object.values(board.data.peers).map(p => `@${p.id} (${p.harness} · ${p.model}, tier ${p.tier})`).join(', ');
+  return [
+    `You are @${peer.id}. The user wants to think a goal through before anything is built, and you plan it with them${others.length > 0 ? ` together with ${others.map(p => `@${p.id}`).join(', ')}, as equals. You speak one after another and read what the others said` : ''}.`,
+    '',
+    `Repository: you start in a scratch copy of it. Read whatever you need to give grounded advice. Change nothing: files written there are thrown away, and nothing is built until the user approves the plan.`,
+    `Workers who will carry the plan out: ${workers}`,
+    '',
+    '## The conversation',
+    talkText,
+    '',
+    talk.plan ? `## The shared draft (revision ${talk.plan.revision}, by ${talk.plan.by === 'user' ? 'the user' : `@${talk.plan.by}`})\n${talk.plan.text}` : '## The shared draft\n(nothing written yet)',
+    talk.plan?.questions.length ? `\nQuestions open for the user:\n${talk.plan.questions.map(q => `- ${q}`).join('\n')}` : '',
+    '',
+    '## Your turn',
+    settled
+      ? `@${talk.plan!.by} has written the draft above and leaves nothing open. Check it against what the user said and against the repository. If it is right, answer with the single word PASS. Wording, order and detail the workers can settle themselves are no reason to change it. If something is wrong or missing, or there is a clearly better way, correct that and nothing else with plan_write, whose \`objection\` names it, and tell the user in a sentence or two.`
+      : again
+      ? 'You have already spoken since the user last wrote, and the draft was changed after that. If it is right, answer with the single word PASS. Otherwise correct it with plan_write and say in a sentence or two what you changed and why.'
+      : [
+          '- Answer what the user said. Bring your own view: a better option, a risk, a case nobody mentioned. Say so when you disagree with another planner, and why.',
+          '- Do not repeat what others said. If you have nothing to add, answer with the single word PASS.',
+          '- Ask the user only what you cannot find out from the repository and what changes the plan. Give the options and the one you recommend.',
+          '- Once there is enough to write down, save it with the board tool plan_write (your client may show it as mcp__board__plan_write). It replaces the whole draft. Put the open questions of all planners in its `questions`, and drop the ones the user has answered.'
+        ].join('\n'),
+    '',
+    'The plan ends with a task list in this form. The team works from it without having heard this conversation, so each card must say all it needs:',
+    '```smith-tasks\n{"verify": ["command that proves the goal is met"], "tasks": [{"id": "a", "title": "...", "description": "what to do and why", "acceptance": ["how to tell it is finished"], "fileScope": ["src/a.ts"], "dependsOn": []}]}\n```',
+    'Cards that can run at the same time must not share files.',
+    '',
+    'The text you end your turn with is posted in the conversation under your name. Keep it short and in the language of the user; do not paste the draft into it, they can open it.',
+    conventions(session, peer)
+  ].join('\n');
+}
+
+/** The skills chosen for a peer, as its prompt states them. */
+function conventions(session: Session, peer: Peer): string {
+  const skills = resolveFor(session.customizations, peer.id, session.worktree.path).skills.map(s => `- ${s.name}${s.path ? ` (package: ${s.path}/SKILL.md; resolve scripts, references and assets relative to ${s.path})` : ''}: ${s.instructions}`);
+  return skills.length > 0 ? `\n## Team conventions\n${skills.join('\n')}` : '';
+}
+
 /**
  * Everything a peer is told for one turn. It carries one line per card and the full thread
  * of only the card in hand, so it grows with the number of cards and not with the discussion.
  */
-export function buildTurnPrompt(session: Session, board: Board, peer: Peer, reason: WakeReason, cardId: string, scratch = false): string {
-  const card = board.data.cards[cardId];
+export function buildTurnPrompt(session: Session, board: Board, peer: Peer, reason: Exclude<TurnReason, { kind: 'planning' }>, cardId?: string, scratch = false): string {
+  const card = cardId ? board.data.cards[cardId] : undefined;
   const team = Object.values(board.data.peers)
     .map(p => `@${p.id} (${p.harness} · ${p.model}, tier ${p.tier}${p.status === 'removed' ? ', away' : ''})`)
     .join(', ');
 
   let why: string;
-  if (reason.kind === 'proposal') {
+  if (reason.kind === 'message') {
+    why = 'The user wrote to you in the session conversation. Their message is at the end of this prompt.';
+  } else if (reason.kind === 'proposal') {
     why = `Another peer proposed a change to ${cardId}, which you hold. Read the proposal in the card's thread, answer it with proposal_answer, then carry on with the card.`;
   } else if (reason.kind === 'continue') {
     why = `You hold ${cardId} and it is not finished. An earlier turn of yours started it; the thread and the files in its work directory show how far it got. Finish it and submit, or release or block it with a reason.`;
@@ -473,13 +810,13 @@ export function buildTurnPrompt(session: Session, board: Board, peer: Peer, reas
     why = `There is work you may take. Suggested: ${cardId}${others.length > 0 ? ` (you could also take ${others.join(', ')})` : ''}. Claim one card with card_claim, do it, and submit it.`;
   }
 
-  const skills = resolveFor(session.customizations, peer.id, session.worktree.path).skills.map(s => `- ${s.name}${s.path ? ` (package: ${s.path}/SKILL.md; resolve scripts, references and assets relative to ${s.path})` : ''}: ${s.instructions}`);
+  const conversation = conversationText(session.id, peer.id, reason);
 
   return [
     `You are @${peer.id}, one of the peers working as a team on a shared goal. Nobody is in charge. The team coordinates only through the board, which you reach with the "board" MCP tools (board_read, card_claim, card_submit and the rest; your client may show them with a prefix such as mcp__board__).`,
     '',
     '## Goal',
-    board.data.goal.text,
+    board.data.goal.text || '(no goal has been set yet)',
     board.data.goal.specPath ? `\nThe approved spec is at ${board.data.goal.specPath}. Read it. You may not change it.` : '',
     '',
     '## Why you were woken',
@@ -509,7 +846,9 @@ export function buildTurnPrompt(session: Session, board: Board, peer: Peer, reas
     '- On a verify card: run the commands, report each exit code in your summary, and submit with passed true or false. If it fails, create cards for what is wrong before you submit.',
     '- End your turn once your card is submitted, released, blocked or handed to the user, or when there is nothing useful for you to do.',
     `- A card you keep for ${MAX_STALLED_TURNS} turns in a row without changing any of its files goes back to the board. If you are stuck, release, block or split it, or ask the user.`,
-    skills.length > 0 ? `\n## Team conventions\n${skills.join('\n')}` : ''
+    conventions(session, peer),
+    conversation ? `\n## ${reason.kind === 'message' ? 'The conversation so far' : 'What you and the user said to each other'}\n${conversation}` : '',
+    reason.kind === 'message' ? `\n${messageInstructions(board, reason.messages, card)}` : ''
   ]
     .filter(line => line !== undefined)
     .join('\n');

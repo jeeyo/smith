@@ -27,7 +27,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     <div className="relative inline-block text-left">
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-full bg-ink-100 hover:bg-ink-200 text-sky-600 border border-ink-300 hover:border-sky-300 transition-all shadow-sm"
+        className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded bg-ink-100 hover:bg-ink-200 text-sky-600 border border-ink-300 hover:border-sky-300 transition-all shadow-sm"
         title="Click to hot-reload model mid-session"
       >
         <Zap className="w-3 h-3 text-butter-600 animate-pulse" />

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { brief, describeTool, onEvents } from './activity.ts';
 import { AgentAdapter, TurnRequest, TurnResult } from './types.ts';
 import { AgentHealthStatus } from '../../shared/types.ts';
 import { HarnessId } from '../../shared/board.ts';
@@ -49,7 +50,13 @@ export class CursorAdapter implements AgentAdapter {
         cwd: request.cwd,
         timeoutMs: request.timeoutMs,
         env,
-        signal: request.signal
+        signal: request.signal,
+        onLine: onEvents(event => {
+          const [call] = Object.entries<any>(event.tool_call || {}).filter(([key]) => key.endsWith('ToolCall'));
+          const said = event.type === 'assistant' ? brief((event.message?.content || []).map((c: any) => c?.text || '').join('')) : '';
+          if (call) request.onActivity?.({ text: describeTool(call[1]?.args?.toolName || call[0].replace(/ToolCall$/, ''), call[1]?.args?.args || call[1]?.args, request.cwd) });
+          else request.onActivity?.(said ? { text: said } : {});
+        })
       });
       return parseResult(res);
     } finally {
@@ -61,7 +68,6 @@ export class CursorAdapter implements AgentAdapter {
 /** Writes a plugin whose .mcp.json carries the board and the session's extra servers. */
 export function writeTurnPlugin(request: TurnRequest, env: Record<string, string>): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'smith-cursor-'));
-  const name = request.mcp.name || 'board';
   const secret = (variable: string, value: string) => {
     env[variable] = value;
     return `\${env:${variable}}`;
@@ -69,7 +75,7 @@ export function writeTurnPlugin(request: TurnRequest, env: Record<string, string
 
   const servers: Record<string, unknown> = {};
   for (const [n, s] of (request.extraMcpServers || []).entries()) {
-    if (s.id === name) continue;
+    if (s.id === 'board') continue;
     if (s.transport === 'http') {
       servers[s.id] = {
         url: s.url,
@@ -83,9 +89,9 @@ export function writeTurnPlugin(request: TurnRequest, env: Record<string, string
       };
     }
   }
-  servers[name] = {
+  servers.board = {
     url: request.mcp.url,
-    headers: request.mcp.token ? { Authorization: `Bearer ${secret('SMITH_BOARD_TOKEN', request.mcp.token)}` } : {}
+    headers: { Authorization: `Bearer ${secret('SMITH_BOARD_TOKEN', request.mcp.token)}` }
   };
 
   fs.mkdirSync(path.join(dir, '.cursor-plugin'));

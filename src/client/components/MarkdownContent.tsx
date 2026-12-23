@@ -7,6 +7,10 @@ import { MermaidRenderer } from './ArtifactPreview.tsx';
 interface MarkdownContentProps {
   content: string;
   className?: string;
+  /** Single line breaks count, as in a chat. Files wrap their lines, so there they do not. */
+  breaks?: boolean;
+  /** Where to load an image from. */
+  imageUrl?: (src: string) => string;
 }
 
 interface Segment {
@@ -64,17 +68,26 @@ export const InlineMermaid: React.FC<{ content: string }> = ({ content }) => {
   );
 };
 
-export const MarkdownContent: React.FC<MarkdownContentProps> = ({ content, className = '' }) => {
+function withImages(html: string, imageUrl?: (src: string) => string): string {
+  if (!imageUrl || !html.includes('<img')) return html;
+  // A template is inert: nothing loads before the addresses are changed.
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  for (const img of template.content.querySelectorAll('img[src]')) img.setAttribute('src', imageUrl(img.getAttribute('src')!));
+  return template.innerHTML;
+}
+
+export const MarkdownContent: React.FC<MarkdownContentProps> = ({ content, className = '', breaks = true, imageUrl }) => {
   const segments = useMemo<Segment[]>(() => {
     if (!content) return [];
 
-    const tokens = marked.lexer(content, { gfm: true, breaks: true });
+    const tokens = marked.lexer(content, { gfm: true, breaks });
     const parts: Segment[] = [];
     let pending: Token[] = [];
     const flush = () => {
       if (!pending.length) return;
       const group = Object.assign(pending, { links: tokens.links }) as TokensList;
-      parts.push({ type: 'markdown', text: DOMPurify.sanitize(marked.parser(group, { gfm: true, breaks: true })) });
+      parts.push({ type: 'markdown', text: withImages(DOMPurify.sanitize(marked.parser(group, { gfm: true, breaks })), imageUrl) });
       pending = [];
     };
     for (const token of tokens) {
@@ -86,7 +99,8 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ content, class
     }
     flush();
     return parts;
-  }, [content]);
+    // imageUrl depends only on the file, whose content is already watched.
+  }, [content, breaks]);
 
   if (!content) return null;
 

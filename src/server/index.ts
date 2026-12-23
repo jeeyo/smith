@@ -12,11 +12,12 @@ import { openApiSpec } from './openapi.ts';
 import { systemRouter } from './routes/system.router.ts';
 import { sessionsRouter } from './routes/sessions.router.ts';
 import { customizationsRouter } from './routes/customizations.router.ts';
+import { teamPresetsRouter } from './routes/team-presets.router.ts';
 import { worktreeRouter } from './routes/worktree.router.ts';
 import { costRouter } from './routes/cost.router.ts';
 import { goalRouter } from './routes/goal.router.ts';
 import { boardRouter } from './routes/board.router.ts';
-import { assistantRouter } from './smith-assistant.ts';
+import { tasksRouter } from './tasks.ts';
 import { smithMcpRouter } from './smith-mcp.ts';
 import { connectionsRouter, setSmithListeningPort, smithBaseUrl } from './mcp-connections.ts';
 import { smithEvents } from './smith-tools.ts';
@@ -30,6 +31,7 @@ import { sessionChat } from './session-chat.ts';
 import { scheduler } from './scheduler.ts';
 import { sessionStore } from './session-store.ts';
 import { startTeamAnnouncements } from './team.ts';
+import { stateOf } from './session-state.ts';
 import { stopAllClis } from './process-utils.ts';
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1', 'tauri.localhost']);
@@ -68,7 +70,6 @@ app.use(express.json({ limit: '2mb' }));
 app.use('/mcp/board', mcpRouter);
 app.use('/mcp', smithMcpRouter);
 app.use('/api/v1', connectionsRouter);
-app.use('/api/v1', assistantRouter);
 
 // API Documentation
 app.get('/api/v1/openapi.json', (req, res) => res.json(openApiSpec));
@@ -78,6 +79,8 @@ app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));
 app.use('/api/v1', systemRouter);
 app.use('/api/v1', sessionsRouter);
 app.use('/api/v1', customizationsRouter);
+app.use('/api/v1', teamPresetsRouter);
+app.use('/api/v1', tasksRouter);
 app.use('/api/v1', worktreeRouter);
 app.use('/api/v1', costRouter);
 app.use('/api/v1', goalRouter);
@@ -88,7 +91,8 @@ const distPath = process.env.DIST_PATH && fs.existsSync(process.env.DIST_PATH)
   ? process.env.DIST_PATH
   : fs.existsSync(path.join(process.cwd(), 'dist'))
   ? path.join(process.cwd(), 'dist')
-  : path.join(__dirname, '../dist');
+  : // Only the bundle has __dirname; run from source, the UI is served from the working directory.
+  path.join(typeof __dirname === 'string' ? path.join(__dirname, '..') : process.cwd(), 'dist');
 if (fs.existsSync(distPath)) {
   app.use(express.static(distPath, {
     setHeaders: (res, filePath) => {
@@ -150,6 +154,9 @@ wss.on('connection', (ws, req) => {
       ptyClients.set(ptyId, new Set());
     }
     ptyClients.get(ptyId)!.add(ws);
+    const replay = ptyManager.replay(ptyId);
+    if (replay === undefined) ws.send(JSON.stringify({ type: 'pty:exit', ptyId, code: null }));
+    else if (replay) ws.send(JSON.stringify({ type: 'pty:data', ptyId, data: replay }));
 
     ws.on('message', (msg: Buffer) => {
       try {
@@ -194,9 +201,28 @@ boardStore.on('changed', ({ sessionId, entry }) => {
 });
 sessionChat.on('message', (data) => broadcastEvent('chat:message', data));
 scheduler.on('turn:started', (turn) => broadcastEvent('turn:started', { sessionId: turn.sessionId, turn }));
+scheduler.on('turn:activity', (turn) => broadcastEvent('turn:activity', { sessionId: turn.sessionId, turn }));
 scheduler.on('turn:ended', (turn) => broadcastEvent('turn:ended', { sessionId: turn.sessionId, turn }));
 
 startTeamAnnouncements();
+
+/** Tells every page when a session starts or stops needing the user, also one it does not show. */
+const states = new Map<string, string>();
+function announceState(sessionId: string) {
+  const session = sessionStore.get(sessionId);
+  if (!session) return void states.delete(sessionId);
+  const state = stateOf(session);
+  if (states.get(sessionId) === state) return;
+  states.set(sessionId, state);
+  broadcastEvent('session:state', { sessionId, state });
+}
+boardStore.on('changed', ({ sessionId }) => announceState(sessionId));
+sessionChat.on('message', ({ sessionId }) => announceState(sessionId));
+scheduler.on('turn:started', turn => announceState(turn.sessionId));
+scheduler.on('turn:ended', turn => announceState(turn.sessionId));
+
+// Lets a page notice a connection that died without being closed, as after a phone was asleep.
+setInterval(() => broadcastEvent('ping', {}), 20_000).unref();
 
 ptyManager.on('pty:data', ({ ptyId, data }) => {
   const clients = ptyClients.get(ptyId);
@@ -208,10 +234,10 @@ ptyManager.on('pty:data', ({ ptyId, data }) => {
   }
 });
 
-ptyManager.on('pty:exit', ({ ptyId }) => {
+ptyManager.on('pty:exit', ({ ptyId, code }) => {
   const clients = ptyClients.get(ptyId);
   if (!clients) return;
-  const msg = JSON.stringify({ type: 'pty:exit', ptyId });
+  const msg = JSON.stringify({ type: 'pty:exit', ptyId, code });
   for (const c of clients) {
     if (c.readyState === WebSocket.OPEN) c.send(msg);
   }
@@ -221,12 +247,26 @@ if (!process.env.VITEST) {
   const shutdown = () => {
     console.log('Shutting down Smith...');
     scheduler.stop();
+    ptyManager.terminateAll();
     // Agent CLIs lead their own process groups, so they do not get the terminal's signal.
     // The desktop shell waits 3 seconds before killing the server; this finishes well inside that.
     stopAllClis(1500).finally(() => process.exit(0));
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+  // A desktop app that crashed or was killed cannot stop its server. Left running, it would
+  // serve the old version to the next start of the app.
+  if (process.env.SMITH_DESKTOP) {
+    const app = process.ppid;
+    const watch = setInterval(() => {
+      try {
+        process.kill(app, 0);
+        if (process.ppid === app) return;
+      } catch { /* gone */ }
+      clearInterval(watch);
+      shutdown();
+    }, 1000);
+  }
 
   // Express 4 does not catch rejections from async route handlers; without this a single
   // failed request would terminate the backend for every open session.

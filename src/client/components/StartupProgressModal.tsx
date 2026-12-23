@@ -121,9 +121,9 @@ export const StartupProgressModal: React.FC<StartupProgressModalProps> = ({
         </div>
 
         {/* Progress Bar */}
-        <div className="w-full bg-ink-50 rounded-full h-1.5 mb-6 overflow-hidden">
+        <div className="w-full bg-ink-50 rounded h-1.5 mb-6 overflow-hidden">
           <div
-            className="bg-lav-300 h-1.5 rounded-full transition-all duration-300"
+            className="bg-lav-400 h-1.5 rounded transition-all duration-300"
             style={{ width: `${Math.max(10, progressPct)}%` }}
           />
         </div>

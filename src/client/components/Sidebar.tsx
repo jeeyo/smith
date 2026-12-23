@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
-import { Plus, Settings, PanelLeftClose, PanelLeftOpen, Search, Trash2, GitBranch, CheckSquare, Check, X } from 'lucide-react';
+import { Bot, ChevronRight, Loader2, Plus, Settings, PanelLeftClose, PanelLeftOpen, Search, Trash2, GitBranch, CheckSquare, Check, X } from 'lucide-react';
 import { Session, AgentHealthStatus } from '../../shared/types.ts';
 import { Logo } from './Logo.tsx';
 
 interface SidebarProps {
   sessions: Session[];
   currentSession: Session | null;
+  /** Sessions with news the user has not looked at. */
+  unseen?: Set<string>;
   onSelectSession: (session: Session) => void;
   onOpenNewSession: () => void;
   onOpenSettings: () => void;
@@ -18,16 +20,30 @@ interface SidebarProps {
 }
 
 /** A soft colour per session, so sessions are easy to tell apart at a glance. */
-const SESSION_TINTS = ['bg-mint-200', 'bg-lav-200', 'bg-sky-200', 'bg-peach-200', 'bg-butter-200', 'bg-rose-200'];
+const SESSION_TINTS = ['bg-mint-400', 'bg-lav-400', 'bg-sky-400', 'bg-peach-400', 'bg-butter-400', 'bg-rose-400'];
 function tintFor(id: string): string {
   let h = 0;
   for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return SESSION_TINTS[h % SESSION_TINTS.length];
 }
 
+/** What a session wants the user to know, if anything. */
+function statusOf(session: Session, isUnseen: boolean): { label: string; tone: string; urgent?: boolean } | null {
+  switch (session.state) {
+    case 'needs_answer': return { label: 'Needs you', tone: 'bg-butter-100 text-butter-700', urgent: true };
+    case 'paused': return { label: 'Paused', tone: 'bg-butter-50 text-butter-700', urgent: isUnseen };
+    case 'waiting': return { label: 'Waiting', tone: isUnseen ? 'bg-butter-50 text-butter-700' : 'bg-ink-100 text-ink-600', urgent: isUnseen };
+    case 'planning': return isUnseen ? { label: 'Plan ready', tone: 'bg-butter-100 text-butter-700', urgent: true } : { label: 'Planning', tone: 'bg-ink-100 text-ink-600' };
+    case 'working': return { label: 'Working', tone: '' };
+    case 'failed': return isUnseen ? { label: 'Failed', tone: 'bg-rose-100 text-rose-700', urgent: true } : null;
+    default: return isUnseen ? { label: session.state === 'completed' ? 'Finished' : 'News', tone: 'bg-mint-100 text-mint-700', urgent: true } : null;
+  }
+}
+
 export const Sidebar: React.FC<SidebarProps> = ({
   sessions,
   currentSession,
+  unseen,
   onSelectSession,
   onOpenNewSession,
   onOpenSettings,
@@ -50,6 +66,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return s.name.toLowerCase().includes(q) || (s.macroGoal && s.macroGoal.toLowerCase().includes(q));
   });
 
+  const byUser = filteredSessions.filter(s => !s.startedBy);
+  const byAgents = filteredSessions.filter(s => s.startedBy);
+  const [areAgentsHidden, setAreAgentsHidden] = useState(false);
+  // One that needs the user, or is being looked at, shows also in a folded group.
+  const shownByAgents = areAgentsHidden && !isSelectionMode ? byAgents.filter(s => s.id === currentSession?.id || statusOf(s, !!unseen?.has(s.id))?.urgent) : byAgents;
+
+  const [notice, setNotice] = useState('');
+  /** Marks the sessions that can go, for the user to look over and delete. */
+  const findMerged = async () => {
+    setNotice('Looking for merged sessions…');
+    try {
+      const res = await fetch('/api/v1/sessions/merged');
+      const { sessionIds = [] }: { sessionIds?: string[] } = await res.json();
+      const known = sessionIds.filter(id => sessions.some(s => s.id === id));
+      if (known.length === 0) return setNotice('No finished session is merged yet.');
+      setNotice('These are finished and have nothing left to merge. Their branches stay.');
+      setSearchQuery('');
+      setSelectedSessionIds(new Set(known));
+      setConfirmBatchDelete(false);
+      setIsSelectionMode(true);
+    } catch {
+      setNotice('Could not reach the server.');
+    }
+  };
+
   const readyCount = Object.values(agentHealth).filter(a => a.status === 'ready').length;
   const isAllSelected = filteredSessions.length > 0 && filteredSessions.every(s => selectedSessionIds.has(s.id));
 
@@ -65,6 +106,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const exitSelection = () => {
     setIsSelectionMode(false);
+    setNotice('');
     setSelectedSessionIds(new Set());
     setConfirmBatchDelete(false);
   };
@@ -77,9 +119,91 @@ export const Sidebar: React.FC<SidebarProps> = ({
     exitSelection();
   };
 
+  const renderSession = (s: Session) => {
+    const isActive = !isSettingsOpen && currentSession?.id === s.id;
+    const isConfirming = confirmDeleteId === s.id;
+    const isSelected = selectedSessionIds.has(s.id);
+    const status = statusOf(s, !!unseen?.has(s.id));
+    return (
+      <div
+        key={s.id}
+        onClick={() => {
+          if (isSelectionMode) toggleSessionSelection(s.id);
+          else if (!isConfirming) onSelectSession(s);
+        }}
+        className={`group relative flex items-center gap-2.5 px-2.5 py-2 rounded-xl cursor-pointer transition-all text-xs ${
+          isActive || (isSelectionMode && isSelected) ? 'bg-ink-0 shadow-soft' : 'hover:bg-ink-100/70'
+        }`}
+      >
+        {isSelectionMode ? (
+          <span
+            className={`w-4 h-4 rounded-md border flex items-center justify-center flex-shrink-0 ${
+              isSelected ? 'bg-lav-200 border-lav-300 text-lav-700' : 'border-ink-300 bg-ink-0'
+            }`}
+          >
+            {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+          </span>
+        ) : (
+          <span className={`w-2 h-2 rounded-full flex-shrink-0 ${tintFor(s.id)}`} />
+        )}
+        <div className={`flex-1 min-w-0 ${status ? '' : 'pr-5'}`}>
+          <div className={`truncate leading-tight ${isActive ? 'font-medium text-ink-900' : 'text-ink-700'}`}>{s.name}</div>
+          <div className="text-[10.5px] text-ink-400 truncate flex items-center gap-1 mt-0.5 font-mono">
+            {s.startedBy ? <Bot className="w-2.5 h-2.5 flex-shrink-0" /> : <GitBranch className="w-2.5 h-2.5 flex-shrink-0" />}
+            <span className="truncate">{s.startedBy ? `by ${s.startedBy}` : s.worktree?.branch || 'main'}</span>
+          </div>
+        </div>
+
+        {status && (
+          <span className={`flex-shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium ${status.tone} ${isSelectionMode ? '' : 'group-hover:invisible'} ${isConfirming ? 'invisible' : ''}`}>
+            {s.state === 'working' && !status.urgent ? <Loader2 aria-label="Working" className="w-3 h-3 animate-spin text-ink-400" /> : status.label}
+          </span>
+        )}
+        {!isSelectionMode && (
+          <div className="absolute right-2 opacity-0 group-hover:opacity-100 transition-opacity flex items-center">
+            {isConfirming ? (
+              <div className="flex items-center gap-0.5 bg-ink-0 px-1 py-0.5 rounded-lg shadow-soft">
+                <button
+                  onClick={e => {
+                    e.stopPropagation();
+                    onDeleteSession(s.id);
+                    setConfirmDeleteId(null);
+                  }}
+                  className="text-[10px] text-rose-600 hover:text-rose-700 font-medium px-1"
+                >
+                  Delete
+                </button>
+                <button
+                  onClick={e => {
+                    e.stopPropagation();
+                    setConfirmDeleteId(null);
+                  }}
+                  className="text-[10px] text-ink-500 hover:text-ink-800 px-1"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={e => {
+                  e.stopPropagation();
+                  setConfirmDeleteId(s.id);
+                }}
+                title="Delete session"
+                className="p-1 rounded-md text-ink-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   if (isCollapsed) {
     return (
-      <aside className="w-14 bg-ink-50 border-r border-ink-100 flex flex-col items-center py-3 gap-3 select-none flex-shrink-0 z-20">
+      <aside className="w-14 bg-ink-25 border-r border-ink-200 flex flex-col items-center py-3 gap-3 select-none flex-shrink-0 z-20">
         <button onClick={onToggleCollapse} title="Expand sidebar" className="rounded-lg hover:opacity-80 transition-opacity">
           <Logo size={28} />
         </button>
@@ -98,11 +222,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 key={s.id}
                 onClick={() => onSelectSession(s)}
                 title={s.name}
-                className={`w-8 h-8 rounded-lg flex items-center justify-center text-[11px] font-semibold text-ink-700 transition-all ${tintFor(s.id)} ${
-                  isActive ? 'ring-2 ring-lav-300 ring-offset-2 ring-offset-ink-50' : 'opacity-70 hover:opacity-100'
+                className={`relative w-8 h-8 rounded-lg flex items-center justify-center text-[11px] font-semibold text-ink-700 transition-all ${tintFor(s.id)} ${
+                  isActive ? 'ring-2 ring-lav-300 ring-offset-2 ring-offset-ink-25' : 'opacity-70 hover:opacity-100'
                 }`}
               >
                 {s.name.trim().charAt(0).toUpperCase() || '·'}
+                {statusOf(s, !!unseen?.has(s.id))?.urgent && <span aria-label="Needs you" className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-butter-400 ring-2 ring-ink-25" />}
               </button>
             );
           })}
@@ -121,7 +246,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }
 
   return (
-    <aside className="w-72 max-w-[85vw] md:w-64 bg-ink-50 border-r border-ink-100 flex flex-col h-full pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] select-none flex-shrink-0 z-20">
+    <aside className="w-72 max-w-[85vw] md:w-64 bg-ink-25 border-r border-ink-200 flex flex-col h-full pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] select-none flex-shrink-0 z-20">
       {/* Brand */}
       <div className="h-14 px-4 flex items-center justify-between">
         <div className="flex items-center gap-2.5">
@@ -170,15 +295,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className="px-4 pt-1 pb-1.5 flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-ink-400">
         <span>Sessions</span>
         {filteredSessions.length > 0 && !isSelectionMode && (
-          <button
-            onClick={() => setIsSelectionMode(true)}
-            className="normal-case tracking-normal text-[11px] text-ink-400 hover:text-ink-700 flex items-center gap-1 transition-colors"
-          >
-            <CheckSquare className="w-3 h-3" />
-            Select
-          </button>
+          <div className="flex items-center gap-2.5 normal-case tracking-normal text-[11px]">
+            <button onClick={findMerged} title="Find finished sessions whose work is merged" className="hover:text-ink-700 transition-colors">Clean up</button>
+            <button onClick={() => { setNotice(''); setIsSelectionMode(true); }} className="hover:text-ink-700 flex items-center gap-1 transition-colors">
+              <CheckSquare className="w-3 h-3" />
+              Select
+            </button>
+          </div>
         )}
       </div>
+      {notice && <p role="status" className="px-4 pb-2 text-[11px] leading-relaxed text-ink-500">{notice}</p>}
 
       {isSelectionMode && (
         <div className="mx-3 mb-2 p-2 rounded-xl bg-ink-0 border border-ink-100 text-[11px] space-y-2">
@@ -233,81 +359,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {filteredSessions.length === 0 ? (
           <div className="px-3 py-6 text-center text-xs text-ink-400">{searchQuery ? 'No matching sessions' : 'No sessions yet'}</div>
         ) : (
-          filteredSessions.map(s => {
-            const isActive = !isSettingsOpen && currentSession?.id === s.id;
-            const isConfirming = confirmDeleteId === s.id;
-            const isSelected = selectedSessionIds.has(s.id);
-            return (
-              <div
-                key={s.id}
-                onClick={() => {
-                  if (isSelectionMode) toggleSessionSelection(s.id);
-                  else if (!isConfirming) onSelectSession(s);
-                }}
-                className={`group relative flex items-center gap-2.5 px-2.5 py-2 rounded-xl cursor-pointer transition-all text-xs ${
-                  isActive || (isSelectionMode && isSelected) ? 'bg-ink-0 shadow-soft' : 'hover:bg-ink-100/70'
-                }`}
+          <>
+            {byUser.map(renderSession)}
+            {byAgents.length > 0 && (
+              <button
+                onClick={() => setAreAgentsHidden(prev => !prev)}
+                aria-expanded={!areAgentsHidden}
+                className="w-full flex items-center gap-1 px-2 pt-3 pb-1.5 text-[10px] font-medium uppercase tracking-wider text-ink-400 hover:text-ink-700"
               >
-                {isSelectionMode ? (
-                  <span
-                    className={`w-4 h-4 rounded-md border flex items-center justify-center flex-shrink-0 ${
-                      isSelected ? 'bg-lav-200 border-lav-300 text-lav-700' : 'border-ink-300 bg-ink-0'
-                    }`}
-                  >
-                    {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                  </span>
-                ) : (
-                  <span className={`w-2 h-2 rounded-full flex-shrink-0 ${tintFor(s.id)}`} />
-                )}
-                <div className="flex-1 min-w-0 pr-5">
-                  <div className={`truncate leading-tight ${isActive ? 'font-medium text-ink-900' : 'text-ink-700'}`}>{s.name}</div>
-                  <div className="text-[10.5px] text-ink-400 truncate flex items-center gap-1 mt-0.5 font-mono">
-                    <GitBranch className="w-2.5 h-2.5 flex-shrink-0" />
-                    <span className="truncate">{s.worktree?.branch || 'main'}</span>
-                  </div>
-                </div>
-
-                {!isSelectionMode && (
-                  <div className="absolute right-2 opacity-0 group-hover:opacity-100 transition-opacity flex items-center">
-                    {isConfirming ? (
-                      <div className="flex items-center gap-0.5 bg-ink-0 px-1 py-0.5 rounded-lg shadow-soft">
-                        <button
-                          onClick={e => {
-                            e.stopPropagation();
-                            onDeleteSession(s.id);
-                            setConfirmDeleteId(null);
-                          }}
-                          className="text-[10px] text-rose-600 hover:text-rose-700 font-medium px-1"
-                        >
-                          Delete
-                        </button>
-                        <button
-                          onClick={e => {
-                            e.stopPropagation();
-                            setConfirmDeleteId(null);
-                          }}
-                          className="text-[10px] text-ink-500 hover:text-ink-800 px-1"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        onClick={e => {
-                          e.stopPropagation();
-                          setConfirmDeleteId(s.id);
-                        }}
-                        title="Delete session"
-                        className="p-1 rounded-md text-ink-300 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })
+                <ChevronRight className={`w-3 h-3 transition-transform ${areAgentsHidden ? '' : 'rotate-90'}`} />
+                From other agents ({byAgents.length})
+              </button>
+            )}
+            {shownByAgents.map(renderSession)}
+          </>
         )}
       </div>
 

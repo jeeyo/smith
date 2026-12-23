@@ -109,9 +109,19 @@ export const openApiSpec = {
         }
       }
     },
+    "/system/pty": {
+      "get": {
+        "summary": "The in-app terminals that are open",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/system/pty/create": {
       "post": {
-        "summary": "Start an in-app terminal",
+        "summary": "Start an in-app terminal in `cwd`; `run` is a command to start with",
         "responses": {
           "200": {
             "description": "OK"
@@ -141,7 +151,7 @@ export const openApiSpec = {
     },
     "/customizations": {
       "get": {
-        "summary": "Catalog of skills, MCP servers and plugins",
+        "summary": "Skills and MCP servers added in Smith",
         "responses": {
           "200": {
             "description": "OK"
@@ -267,7 +277,47 @@ export const openApiSpec = {
     },
     "/sessions/{id}/goal": {
       "post": {
-        "summary": "Send user input: start a goal, answer the team, resume, or add a card",
+        "summary": "Send user input: talk to a worker by tagging it (@claude-1), start a goal, answer the team, resume, or add a card. Body: goal, mode (build, plan or ask), file ({name, text})",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/sessions/{id}/plan/start": {
+      "post": {
+        "summary": "Approve the draft plan and start implementing it",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/sessions/{id}/plan/stop": {
+      "post": {
+        "summary": "Leave plan mode without building",
         "responses": {
           "200": {
             "description": "OK"
@@ -365,6 +415,13 @@ export const openApiSpec = {
         ]
       }
     },
+    "/sessions/{id}/board/reviews/waive": {
+      "post": {
+        "summary": "Merge finished work without the review that nobody can do now",
+        "responses": { "200": { "description": "OK" }, "400": { "description": "No such review is waiting" } },
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }]
+      }
+    },
     "/sessions/{id}/board/cards/{cardId}": {
       "put": {
         "summary": "Change an open card as the user",
@@ -423,7 +480,7 @@ export const openApiSpec = {
     },
     "/sessions/{id}/customizations": {
       "get": {
-        "summary": "Session skills and extra MCP servers",
+        "summary": "What is off in the CLIs, and the skills and MCP servers added in Smith",
         "responses": {
           "200": {
             "description": "OK"
@@ -441,7 +498,7 @@ export const openApiSpec = {
         ]
       },
       "put": {
-        "summary": "Update session skills and extra MCP servers",
+        "summary": "Update what is off in the CLIs, and the skills and MCP servers added in Smith",
         "responses": {
           "200": {
             "description": "OK"
@@ -532,6 +589,122 @@ export const openApiSpec = {
             "name": "id",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/sessions/{id}/worktree/changes": {
+      "get": {
+        "summary": "Files changed on the session branch, or by one turn",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "turn",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/sessions/{id}/worktree/changes/patch": {
+      "get": {
+        "summary": "Diff of one file between two trees named by /worktree/changes",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "old",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/sessions/{id}/worktree/markdown": {
+      "get": {
+        "summary": "Markdown files on the session branch, or the text of one (?path=)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "at",
+            "in": "query",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -647,10 +820,20 @@ export const openApiSpec = {
 const integrationPaths: Record<string, unknown> = {
   '/system/folders': { get: { summary: 'Browse local folders', parameters: [{ name: 'path', in: 'query', schema: { type: 'string' } }, { name: 'hidden', in: 'query', schema: { type: 'boolean' } }], responses: { '200': { description: 'Path, parent, home and child folders' }, '400': { description: 'Invalid or inaccessible directory' } } } },
   '/system/branches': { get: { summary: 'List repository branches without changing the checkout', parameters: [{ name: 'path', in: 'query', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Current, default, local and remote branches' }, '400': { description: 'Not a repository root' } } } },
+  '/teams': {
+    get: { summary: 'Saved teams', responses: { '200': { description: 'Teams by name' } } },
+    post: { summary: 'Save a team: name, agents, reviewMode, and tools (the MCP servers and skills it uses, per CLI)', responses: { '201': { description: 'The team' }, '400': { description: 'Incomplete team' }, '409': { description: 'The name is taken' } } }
+  },
+  '/teams/{id}': {
+    put: { summary: 'Change the given fields of a team', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'The team' }, '404': { description: 'Unknown team' } } },
+    delete: { summary: 'Delete a team; sessions started with it stay', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Deleted' }, '404': { description: 'Unknown team' } } }
+  },
+  '/system/cli-tools': { get: { summary: 'MCP servers and skills configured in the agent CLIs, as each sees them in a repository', parameters: [{ name: 'path', in: 'query', required: true, schema: { type: 'string' } }, { name: 'agents', in: 'query', description: 'Comma-separated CLIs; every installed one by default', schema: { type: 'string' } }, { name: 'refresh', in: 'query', schema: { type: 'boolean' } }], responses: { '200': { description: 'Names, descriptions and sources per CLI, without commands or credentials' }, '400': { description: 'Not a repository, or an unknown CLI' } } } },
   '/customizations/mcp': { post: { summary: 'Register a stdio or Streamable HTTP MCP server', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['id', 'name'], properties: { id: { type: 'string' }, name: { type: 'string' }, transport: { type: 'string', enum: ['stdio', 'http'] }, command: { type: 'string' }, args: { type: 'array', items: { type: 'string' } }, env: { type: 'object', additionalProperties: { type: 'string' } }, url: { type: 'string' }, headers: { type: 'object', additionalProperties: { type: 'string' } }, auth: { type: 'string', enum: ['none', 'oauth'] }, oauth: { type: 'object', properties: { clientId: { type: 'string' }, clientSecret: { type: 'string' }, scope: { type: 'string' } } } } } } } }, responses: { '201': { description: 'Registered server with secrets masked' }, '400': { description: 'Invalid definition' }, '409': { description: 'Duplicate id' } } } },
   '/customizations/skills/install': { post: { summary: 'Import a complete skill package and optionally enable it in a session', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['source'], properties: { source: { type: 'string', description: 'Local directory/SKILL.md, Markdown URL or repository/subfolder URL' }, sessionId: { type: 'string' } } } } } }, responses: { '201': { description: 'Installed skill and local bundle path' }, '400': { description: 'Invalid or inaccessible skill package' } } } },
-  '/assistant/messages': { post: { summary: 'Send a natural-language management request to Ask Smith', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['message'], properties: { message: { type: 'string' }, chatId: { type: 'string' }, sessionId: { type: 'string' }, harness: { type: 'string', enum: ['claude', 'codex', 'opencode', 'cursor'] }, model: { type: 'string' } } } } } }, responses: { '202': { description: 'Chat with running state; poll the chat endpoint' }, '400': { description: 'Invalid input or a request is already running' } } } },
-  '/assistant/chats/{id}': { get: { summary: 'Read assistant conversation, actions, running state and errors', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Chat' }, '404': { description: 'Unknown chat' } } } },
+  '/tasks': { post: { summary: 'Give a task to a saved team or to agents named here; it gets a session of its own', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['task', 'repoPath'], properties: { task: { type: 'string' }, repoPath: { type: 'string' }, baseBranch: { type: 'string' }, team: { type: 'string', description: 'Id or name of a saved team' }, agents: { type: 'array', items: { type: 'object' } }, tools: { type: 'object', description: 'Per CLI, the MCP servers and skills used' }, reviewMode: { type: 'string', enum: ['fast', 'normal', 'thorough'] }, mode: { type: 'string', enum: ['build', 'ask'] }, name: { type: 'string' } } } } } }, responses: { '201': { description: 'The task, started' }, '400': { description: 'Unknown team, repository or branch, or an unusable task list' } } } },
+  '/tasks/{id}': { get: { summary: 'State and result of a task', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'wait', in: 'query', description: 'Seconds to hold the answer while the team is working, at most 40', schema: { type: 'number' } }], responses: { '200': { description: 'State, questions, answers, cards, branch and changed files' }, '404': { description: 'Unknown task' } } } },
+  '/tasks/{id}/messages': { post: { summary: 'Answer a question of the team, or send a follow-up', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['message'], properties: { message: { type: 'string' }, cardId: { type: 'string' }, mode: { type: 'string', enum: ['build', 'ask'] } } } } } }, responses: { '200': { description: 'The task as it stands' }, '400': { description: 'The message could not be used' }, '404': { description: 'Unknown task' } } } },
   '/mcp/oauth/callback': { get: { summary: 'Single-use OAuth callback with state verification', parameters: [{ name: 'state', in: 'query', required: true, schema: { type: 'string' } }, { name: 'code', in: 'query', schema: { type: 'string' } }], responses: { '200': { description: 'Authorization completed' }, '400': { description: 'Invalid, expired, replayed or rejected authorization' } } } }
 };
 for (const action of ['connection', 'connect', 'test', 'disconnect']) {
@@ -662,4 +845,10 @@ for (const action of ['connection', 'connect', 'test', 'disconnect']) {
     responses: { '200': { description: action === 'connect' ? 'Connected or authorizationUrl to open in browser' : action === 'test' ? 'Connection result and available tools' : 'Connection status without credentials' }, '400': { description: 'Connection failed or authorization required' } }
   } };
 }
+const sessionId = { name: 'id', in: 'path', required: true, schema: { type: 'string' } };
+Object.assign(integrationPaths, {
+  '/sessions/merged': { get: { summary: 'Finished sessions with nothing left to merge into their base branch', responses: { '200': { description: 'Their ids' } } } },
+  '/sessions/{id}/review': { post: { summary: "Give the user's comments on lines of the diff to the team as one card", parameters: [sessionId], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['comments'], properties: { comments: { type: 'array', items: { type: 'object', required: ['file', 'line', 'text'], properties: { file: { type: 'string' }, line: { type: 'integer' }, removed: { type: 'boolean' }, code: { type: 'string' }, text: { type: 'string' }, cardId: { type: 'string' } } } } } } } } }, responses: { '200': { description: 'Passed on' }, '400': { description: 'A comment is incomplete, or a plan is being worked out' }, '404': { description: 'Unknown session' } } } },
+  '/sessions/{id}/worktree/files': { get: { summary: 'Every file in the worktree that Git does not ignore', parameters: [sessionId], responses: { '200': { description: 'Paths' }, '404': { description: 'Unknown session' } } } }
+});
 Object.assign(openApiSpec.paths, integrationPaths);

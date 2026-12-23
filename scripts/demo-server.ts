@@ -91,7 +91,7 @@ async function makeSession(id: string, name: string, branch: string, workers: Ar
     worktree,
     agents: Object.fromEntries(workers.map(([wid, harness, model, tier]) => [wid, { config: { workerId: wid, agentId: harness, model, tier } }])),
     reviewMode: 'normal' as const,
-    customizations: { plugins: [], skills: ['code-review'], mcpServers: {} },
+    customizations: { skills: [], mcpServers: {} },
     createdAt,
     updatedAt: createdAt
   };

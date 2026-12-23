@@ -213,6 +213,8 @@ fn spawn_backend_server(port: u16) -> Option<Child> {
     let mut cmd = Command::new(node_exe);
     cmd.arg(&script);
     cmd.env("PORT", port.to_string());
+    // The server stops by itself if this app is killed, so the next start never meets an old one.
+    cmd.env("SMITH_DESKTOP", "1");
 
     if let Some(dp) = dist_path {
         log_msg(&format!("Setting DIST_PATH to {:?}", dp));
@@ -285,6 +287,8 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        // Also gives the page the browser's Notification API, which the web view lacks.
+        .plugin(tauri_plugin_notification::init())
         .setup(move |app| {
             let port = configured_port();
             let child = spawn_backend_server(port);

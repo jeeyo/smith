@@ -4,8 +4,9 @@ import path from 'node:path';
 import { AgentAdapter, TurnRequest, TurnResult } from './types.ts';
 import { AgentHealthStatus } from '../../shared/types.ts';
 import { HarnessId } from '../../shared/board.ts';
-import { killTree, spawnCli } from '../process-utils.ts';
-import { binaryInstalled, configuredBinary, detectNotLoggedIn, detectUsageLimit, versionProbe } from './shared.ts';
+import { runCli } from '../process-utils.ts';
+import { brief, describeTool, onEvents, retrying } from './activity.ts';
+import { binaryInstalled, configuredBinary, detectNotLoggedIn, detectUsageLimit, switchedOff, versionProbe } from './shared.ts';
 
 export class ClaudeAdapter implements AgentAdapter {
   readonly agentId: HarnessId = 'claude';
@@ -27,18 +28,18 @@ export class ClaudeAdapter implements AgentAdapter {
    * `claude -p` with the board attached through --mcp-config. The prompt goes in on stdin:
    * --mcp-config takes several values, so a positional prompt after it would be read as one.
    */
-  runTurn(request: TurnRequest): Promise<TurnResult> {
+  async runTurn(request: TurnRequest): Promise<TurnResult> {
     const configFile = path.join(os.tmpdir(), `smith-mcp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`);
     fs.writeFileSync(
       configFile,
       JSON.stringify({
         mcpServers: {
           ...Object.fromEntries(
-            (request.extraMcpServers || []).filter(s => s.id !== (request.mcp.name || 'board')).map(s => [s.id, s.transport === 'http'
+            (request.extraMcpServers || []).filter(s => s.id !== 'board').map(s => [s.id, s.transport === 'http'
               ? { type: 'http', url: s.url, headers: s.headers || {} }
               : { command: s.command, args: s.args, env: s.env || {} }])
           ),
-          [request.mcp.name || 'board']: { type: 'http', url: request.mcp.url, headers: request.mcp.token ? { Authorization: `Bearer ${request.mcp.token}` } : {} }
+          board: { type: 'http', url: request.mcp.url, headers: { Authorization: `Bearer ${request.mcp.token}` } }
         }
       }),
       { mode: 0o600 }
@@ -47,45 +48,49 @@ export class ClaudeAdapter implements AgentAdapter {
     const args = [
       '-p',
       '--model', request.model,
-      '--output-format', 'json',
+      '--output-format', 'stream-json',
+      '--verbose',
+      '--include-partial-messages',
       '--dangerously-skip-permissions',
       '--no-session-persistence',
       '--mcp-config', configFile
     ];
+    const settings = offSettings(request);
+    if (settings) args.push('--settings', JSON.stringify(settings));
 
-    return new Promise<TurnResult>((resolve) => {
-      let stdout = '';
-      let stderr = '';
-      let settled = false;
-      const finish = (result: TurnResult) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        request.signal?.removeEventListener('abort', onAbort);
-        try { fs.rmSync(configFile, { force: true }); } catch {}
-        resolve(result);
-      };
-      const onAbort = () => {
-        killTree(proc);
-        finish({ ok: false, text: stdout, error: 'The turn was cancelled' });
-      };
+    try {
+      const res = await runCli(this.getBinaryPath(), args, {
+        cwd: request.cwd,
+        timeoutMs: request.timeoutMs,
+        signal: request.signal,
+        input: request.prompt,
+        onLine: onEvents(event => this.follow(event, request))
+      });
+      if (res.aborted) return { ok: false, text: '', error: 'The turn was cancelled' };
+      if (res.timedOut) return { ok: false, text: '', timedOut: true, error: `Claude Code turn timed out after ${Math.round(request.timeoutMs / 1000)}s` };
+      if (res.spawnError) return { ok: false, text: '', error: res.spawnError };
+      return this.parse(res.code, res.stdout, res.stderr);
+    } finally {
+      try { fs.rmSync(configFile, { force: true }); } catch {}
+    }
+  }
 
-      const proc = spawnCli(this.getBinaryPath(), args, { cwd: request.cwd, stdio: ['pipe', 'pipe', 'pipe'] });
-      const timer = setTimeout(() => {
-        killTree(proc);
-        finish({ ok: false, text: stdout, timedOut: true, error: `Claude Code turn timed out after ${Math.round(request.timeoutMs / 1000)}s` });
-      }, request.timeoutMs);
-      if (request.signal?.aborted) onAbort();
-      else request.signal?.addEventListener('abort', onAbort, { once: true });
-
-      proc.stdout?.on('data', d => { stdout += d.toString(); });
-      proc.stderr?.on('data', d => { stderr += d.toString(); });
-      proc.stdin?.on('error', () => {});
-      proc.stdin?.end(request.prompt);
-
-      proc.on('error', err => finish({ ok: false, text: '', error: err.message }));
-      proc.on('close', code => finish(this.parse(code ?? 0, stdout, stderr)));
-    });
+  /** Reports what an event says about the turn. Only the closing result is kept. */
+  private follow(event: any, { cwd, onActivity }: TurnRequest): void | false {
+    if (event.type === 'result') return;
+    if (event.type === 'assistant') {
+      for (const block of event.message?.content || []) {
+        if (block?.type === 'tool_use') onActivity?.({ text: describeTool(String(block.name), block.input, cwd) });
+        else if (block?.type === 'text' && brief(block.text)) onActivity?.({ text: brief(block.text) });
+      }
+    } else if (event.type === 'system' && event.subtype === 'api_retry') {
+      onActivity?.({ text: retrying([event.error_status, event.error].filter(Boolean).join(' '), event.attempt), problem: true });
+    } else if (event.type === 'stream_event') {
+      onActivity?.(event.event?.content_block?.type === 'thinking' ? { text: 'Thinking' } : {});
+    } else if (event.type === 'user') {
+      onActivity?.({});
+    }
+    return false;
   }
 
   private parse(code: number, stdout: string, stderr: string): TurnResult {
@@ -96,8 +101,7 @@ export class ClaudeAdapter implements AgentAdapter {
 
     try {
       const parsed = JSON.parse(stdout);
-      // --output-format json prints one result object (or an array of events ending in it).
-      const result = Array.isArray(parsed) ? parsed.reverse().find(e => e?.type === 'result') : parsed;
+      const result = parsed;
       if (result && typeof result === 'object') {
         text = String(result.result ?? result.error ?? text);
         isError = isError || result.is_error === true;
@@ -128,6 +132,21 @@ export class ClaudeAdapter implements AgentAdapter {
       error: (text || stderr || `Claude Code exited with code ${code}`).trim().slice(0, 600)
     };
   }
+}
+
+/**
+ * Settings for one run that leave out what the session does not use. A denied server is never
+ * started. `skillOverrides` hides a skill but does not reach the ones plugins bring; for those
+ * the deny rule refuses the skill when it is called.
+ */
+export function offSettings(request: Pick<TurnRequest, 'off' | 'mcp' | 'extraMcpServers'>): object | undefined {
+  const off = switchedOff(request);
+  if (off.mcpServers.length + off.skills.length === 0) return undefined;
+  return {
+    deniedMcpServers: off.mcpServers.map(serverName => ({ serverName })),
+    skillOverrides: Object.fromEntries(off.skills.map(name => [name, 'off'])),
+    permissions: { deny: off.skills.map(name => `Skill(${name})`) }
+  };
 }
 
 export const claudeAdapter = new ClaudeAdapter();

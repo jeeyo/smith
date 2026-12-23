@@ -16,7 +16,7 @@ export const CostWidget: React.FC<CostWidgetProps> = ({ costSummary }) => {
     <div className="relative inline-block text-left">
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-full bg-ink-50 hover:bg-ink-100 text-ink-700 transition-colors"
+        className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded bg-ink-50 hover:bg-ink-100 text-ink-700 transition-colors"
         title="Session Resource Cost in USD"
       >
         <span className="font-mono text-mint-600">{total} <span className="hidden xs:inline sm:inline">USD</span></span>

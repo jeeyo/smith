@@ -15,12 +15,16 @@ import {
 } from 'lucide-react';
 import type { AppLevelConfig } from '../../shared/types.ts';
 
+import type { NotificationSetting } from '../notifications.ts';
+
 interface SettingsViewProps {
   onClose: () => void;
   onSaved?: () => void;
+  notifications?: NotificationSetting;
+  onToggleNotifications?: () => void;
 }
 
-export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved }) => {
+export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved, notifications = 'unsupported', onToggleNotifications }) => {
   const [activeTab, setActiveTab] = useState<'agents' | 'app'>('agents');
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -50,7 +54,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved }) 
 
   useEffect(() => {
     fetchConfig();
+    // The server's own address: this page may be served from another one.
+    fetch('/api/v1/mcp/oauth/config').then(r => r.json()).then(d => setEndpoint(new URL('/mcp', d.redirectUrl).href)).catch(() => {});
   }, []);
+
+  const [endpoint, setEndpoint] = useState('http://127.0.0.1:4100/mcp');
 
   const fetchConfig = async () => {
     setIsLoading(true);
@@ -120,7 +128,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved }) 
 
   if (isLoading) {
     return (
-      <div className="flex-1 flex items-center justify-center bg-ink-0 text-ink-600">
+      <div className="flex-1 flex items-center justify-center bg-ink-25 text-ink-600">
         <RefreshCw className="w-5 h-5 animate-spin mr-2" />
         <span>Loading configuration...</span>
       </div>
@@ -128,7 +136,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved }) 
   }
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-ink-0 text-ink-900 overflow-hidden select-none">
+    <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-ink-25 text-ink-900 overflow-hidden select-none">
       {/* Top Header */}
       <div className="h-16 px-4 sm:px-6 flex items-center justify-between gap-2 bg-ink-25 flex-shrink-0">
         <div className="flex items-center gap-3">
@@ -238,7 +246,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved }) 
                         setAgentBinaries(prev => ({ ...prev, claude: detectedBinaries.claude }));
                         probeBinary('claude', detectedBinaries.claude);
                       }}
-                      className="flex-shrink-0 whitespace-nowrap text-[10.5px] text-butter-700 flex items-center gap-1 px-2 py-0.5 rounded-full bg-butter-50 hover:bg-butter-100"
+                      className="flex-shrink-0 whitespace-nowrap text-[10.5px] text-butter-700 flex items-center gap-1 px-2 py-0.5 rounded bg-butter-50 hover:bg-butter-100"
                     >
                       <Sparkles className="w-3 h-3 text-butter-600" />
                       <span>Use detected</span>
@@ -252,7 +260,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved }) 
                     value={agentBinaries.claude || ''}
                     onChange={e => setAgentBinaries({ ...agentBinaries, claude: e.target.value })}
                     placeholder="claude or ~/.claude/local/claude"
-                    className="flex-1 bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-transparent focus:outline-none focus:ring-lav-300"
+                    className="flex-1 bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-lav-300"
                   />
                   <button
                     onClick={() => probeBinary('claude', agentBinaries.claude)}
@@ -300,7 +308,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved }) 
                         setAgentBinaries(prev => ({ ...prev, codex: detectedBinaries.codex }));
                         probeBinary('codex', detectedBinaries.codex);
                       }}
-                      className="flex-shrink-0 whitespace-nowrap text-[10.5px] text-butter-700 flex items-center gap-1 px-2 py-0.5 rounded-full bg-butter-50 hover:bg-butter-100"
+                      className="flex-shrink-0 whitespace-nowrap text-[10.5px] text-butter-700 flex items-center gap-1 px-2 py-0.5 rounded bg-butter-50 hover:bg-butter-100"
                     >
                       <Sparkles className="w-3 h-3 text-butter-600" />
                       <span>Use detected</span>
@@ -314,7 +322,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved }) 
                     value={agentBinaries.codex || ''}
                     onChange={e => setAgentBinaries({ ...agentBinaries, codex: e.target.value })}
                     placeholder="codex or /opt/homebrew/bin/codex"
-                    className="flex-1 bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-transparent focus:outline-none focus:ring-lav-300"
+                    className="flex-1 bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-lav-300"
                   />
                   <button
                     onClick={() => probeBinary('codex', agentBinaries.codex)}
@@ -362,7 +370,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved }) 
                         setAgentBinaries(prev => ({ ...prev, opencode: detectedBinaries.opencode }));
                         probeBinary('opencode', detectedBinaries.opencode);
                       }}
-                      className="flex-shrink-0 whitespace-nowrap text-[10.5px] text-butter-700 flex items-center gap-1 px-2 py-0.5 rounded-full bg-butter-50 hover:bg-butter-100"
+                      className="flex-shrink-0 whitespace-nowrap text-[10.5px] text-butter-700 flex items-center gap-1 px-2 py-0.5 rounded bg-butter-50 hover:bg-butter-100"
                     >
                       <Sparkles className="w-3 h-3 text-butter-600" />
                       <span>Use detected</span>
@@ -376,7 +384,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved }) 
                     value={agentBinaries.opencode || ''}
                     onChange={e => setAgentBinaries({ ...agentBinaries, opencode: e.target.value })}
                     placeholder="opencode or ~/.opencode/bin/opencode"
-                    className="flex-1 bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-transparent focus:outline-none focus:ring-lav-300"
+                    className="flex-1 bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-lav-300"
                   />
                   <button
                     onClick={() => probeBinary('opencode', agentBinaries.opencode)}
@@ -424,7 +432,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved }) 
                         setAgentBinaries(prev => ({ ...prev, cursor: detectedBinaries.cursor }));
                         probeBinary('cursor', detectedBinaries.cursor);
                       }}
-                      className="flex-shrink-0 whitespace-nowrap text-[10.5px] text-butter-700 flex items-center gap-1 px-2 py-0.5 rounded-full bg-butter-50 hover:bg-butter-100"
+                      className="flex-shrink-0 whitespace-nowrap text-[10.5px] text-butter-700 flex items-center gap-1 px-2 py-0.5 rounded bg-butter-50 hover:bg-butter-100"
                     >
                       <Sparkles className="w-3 h-3 text-butter-600" />
                       <span>Use detected</span>
@@ -438,7 +446,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved }) 
                     value={agentBinaries.cursor || ''}
                     onChange={e => setAgentBinaries({ ...agentBinaries, cursor: e.target.value })}
                     placeholder="cursor-agent or ~/.local/bin/cursor-agent"
-                    className="flex-1 bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-transparent focus:outline-none focus:ring-lav-300"
+                    className="flex-1 bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-lav-300"
                   />
                   <button
                     onClick={() => probeBinary('cursor', agentBinaries.cursor)}
@@ -486,6 +494,35 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved }) 
                 </p>
               </div>
 
+              <div className="p-5 rounded-2xl bg-ink-0 shadow-soft space-y-2">
+                <h3 className="text-xs font-semibold text-ink-800">Use Smith from your coding agents</h3>
+                <p className="text-xs text-ink-600">
+                  Add Smith as an MCP server, and an agent can hand work to one of your teams and get the result back. Keep the name <code>smith</code>.
+                </p>
+                {[`claude mcp add --transport http --scope user smith ${endpoint}`, `codex mcp add smith --url ${endpoint}`].map(command => (
+                  <code key={command} className="block bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 break-all select-all">{command}</code>
+                ))}
+                <p className="text-xs text-ink-500">For other clients, use the Streamable HTTP address <code className="select-all">{endpoint}</code>.</p>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-ink-0 shadow-soft flex items-center gap-4">
+                <div className="mr-auto">
+                  <h3 className="text-xs font-semibold text-ink-800">Notifications</h3>
+                  <p className="text-xs text-ink-600 mt-1">
+                    {notifications === 'unsupported'
+                      ? 'This browser cannot show notifications.'
+                      : notifications === 'blocked'
+                      ? 'Your browser blocks them for this address. Allow them in its site settings, then reload.'
+                      : 'When a team has a question, a plan or an answer, is paused or is finished, while Smith is not in front.'}
+                  </p>
+                </div>
+                {(notifications === 'on' || notifications === 'off') && (
+                  <button role="switch" aria-checked={notifications === 'on'} aria-label="Notifications" onClick={onToggleNotifications} className={`px-3 py-1.5 rounded text-xs font-medium ${notifications === 'on' ? 'bg-lav-200 text-lav-700' : 'bg-ink-100 text-ink-700'}`}>
+                    {notifications === 'on' ? 'On' : 'Off'}
+                  </button>
+                )}
+              </div>
+
               <div className="p-5 rounded-2xl bg-ink-0 shadow-soft space-y-4">
                 {/* Git Binary Path */}
                 <div>
@@ -498,7 +535,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved }) 
                       value={app.gitPath}
                       onChange={e => setApp({ ...app, gitPath: e.target.value })}
                       placeholder="git or /usr/bin/git"
-                      className="flex-1 bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-transparent focus:outline-none focus:ring-lav-300"
+                      className="flex-1 bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-lav-300"
                     />
                     <button
                       onClick={() => probeBinary('git', app.gitPath)}
@@ -540,7 +577,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved }) 
                       value={app.defaultRepoPath}
                       onChange={e => setApp({ ...app, defaultRepoPath: e.target.value })}
                       placeholder="/Users/you/code"
-                      className="w-full bg-ink-50 rounded-xl pl-8 pr-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-transparent focus:outline-none focus:ring-lav-300"
+                      className="w-full bg-ink-50 rounded-xl pl-8 pr-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-lav-300"
                     />
                   </div>
                   <span className="text-[10px] text-ink-500 mt-1 block">
@@ -558,7 +595,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved }) 
                       type="number"
                       value={app.port}
                       onChange={e => setApp({ ...app, port: Number(e.target.value) })}
-                      className="w-full bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-transparent focus:outline-none focus:ring-lav-300"
+                      className="w-full bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-lav-300"
                     />
                   </div>
 
@@ -587,7 +624,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved }) 
                       step="1"
                       value={app.budgetAlertThreshold}
                       onChange={e => setApp({ ...app, budgetAlertThreshold: Number(e.target.value) })}
-                      className="w-full bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-transparent focus:outline-none focus:ring-lav-300"
+                      className="w-full bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-lav-300"
                     />
                   </div>
                 </div>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Terminal, RefreshCw, Sliders, GitBranch } from 'lucide-react';
+import { Terminal, RefreshCw, Sliders, GitBranch, FileDiff } from 'lucide-react';
 import { CostWidget } from './CostWidget.tsx';
 import { Logo } from './Logo.tsx';
 import { Session, SessionCostSummary, DiscoveredModel, AgentHealthStatus } from '../../shared/types.ts';
@@ -13,13 +13,16 @@ interface TopBarProps {
   isRefreshingModels?: boolean;
   availableModels?: DiscoveredModel[];
   agentHealth?: Record<string, AgentHealthStatus>;
+  /** With a command, opens a terminal running it; without, shows or hides the panel. */
   onOpenTerminal?: (cmd?: string) => void;
+  isTerminalOpen?: boolean;
   onToggleSidebar?: () => void;
   isSidebarCollapsed?: boolean;
   onOpenSettings?: () => void;
   /** Opens the sidebar drawer on phones. */
   onOpenNav?: () => void;
-  onAskSmith?: () => void;
+  onToggleFiles?: () => void;
+  isFilesOpen?: boolean;
 }
 
 const HARNESSES: Array<{ id: string; label: string; login: string }> = [
@@ -39,10 +42,12 @@ export const TopBar: React.FC<TopBarProps> = ({
   isRefreshingModels,
   agentHealth = {},
   onOpenTerminal,
+  isTerminalOpen,
   onOpenNav,
-  onAskSmith
+  onToggleFiles,
+  isFilesOpen
 }) => (
-  <header className="h-14 px-3 md:px-5 pt-[env(safe-area-inset-top)] box-content flex items-center justify-between gap-2 md:gap-4 select-none flex-shrink-0 border-b border-ink-100 bg-ink-0">
+  <header className="h-14 px-3 md:px-5 pt-[env(safe-area-inset-top)] box-content flex items-center justify-between gap-2 md:gap-4 select-none flex-shrink-0 border-b border-ink-200 bg-ink-25">
     <div className="flex items-center gap-2.5 md:gap-3 min-w-0">
       {onOpenNav && (
         <button onClick={onOpenNav} aria-label="Open menu" className="md:hidden flex-shrink-0 rounded-lg active:opacity-70">
@@ -54,7 +59,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className="font-semibold text-sm text-ink-900 truncate max-w-[160px] sm:max-w-[280px]" title={currentSession.name}>
             {currentSession.name}
           </span>
-          <span className="hidden md:flex items-center gap-1 px-2 py-0.5 rounded-full bg-ink-50 text-ink-500 text-[11px] font-mono">
+          <span className="hidden md:flex items-center gap-1 px-2 py-0.5 rounded bg-ink-50 text-ink-500 text-[11px] font-mono">
             <GitBranch className="w-3 h-3 flex-shrink-0" />
             <span className="truncate max-w-[200px]">{currentSession.worktree?.branch || 'main'}</span>
           </span>
@@ -85,7 +90,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               key={h.id}
               onClick={() => status === 'not_logged_in' && onOpenTerminal && onOpenTerminal(h.login)}
               title={health?.message || h.label}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors ${tone} ${status === 'not_logged_in' ? '' : 'cursor-default'}`}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${tone} ${status === 'not_logged_in' ? '' : 'cursor-default'}`}
             >
               <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />
               {h.label}
@@ -98,11 +103,15 @@ export const TopBar: React.FC<TopBarProps> = ({
         </button>
       </div>
 
-      {onAskSmith && <button onClick={onAskSmith} className="px-3 py-1.5 rounded-lg bg-lav-100 text-lav-700 text-xs font-medium">Ask Smith</button>}
       {costSummary && <CostWidget costSummary={costSummary} />}
 
+      {onToggleFiles && (
+        <button onClick={onToggleFiles} aria-pressed={!!isFilesOpen} aria-label="Changes and files" title="Changes and files" className={isFilesOpen ? 'p-2 rounded-lg text-lav-700 bg-lav-100' : iconButton}>
+          <FileDiff className="w-4 h-4" />
+        </button>
+      )}
       {onOpenTerminal && (
-        <button onClick={() => onOpenTerminal('')} title="Terminal" className={iconButton}>
+        <button onClick={() => onOpenTerminal('')} aria-pressed={!!isTerminalOpen} aria-label="Terminal" title="Terminal (Ctrl+`)" className={isTerminalOpen ? 'p-2 rounded-lg text-lav-700 bg-lav-100' : iconButton}>
           <Terminal className="w-4 h-4" />
         </button>
       )}

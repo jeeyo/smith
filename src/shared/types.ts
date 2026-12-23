@@ -107,23 +107,39 @@ export interface Skill {
   enabled: boolean;
 }
 
-/** A bundle that switches on a set of skills and servers together. */
-export interface Plugin {
+/** An MCP server or skill configured in one of the user's agent CLIs. */
+export interface CliTool {
+  /** The name that CLI knows it by. */
   id: string;
   name: string;
-  description: string;
-  skills: string[];
-  mcpServers: string[];
-  enabled: boolean;
+  description?: string;
+  /** Where it comes from, when that is not the user's own configuration. */
+  source?: string;
 }
 
+export interface CliTools {
+  agentId: HarnessId;
+  name: string;
+  /** False when a session cannot limit this CLI to some of its tools: its workers use them all. */
+  selectable: boolean;
+  mcpServers: CliTool[];
+  skills: CliTool[];
+  /** Why the CLI could not be asked. */
+  error?: string;
+}
+
+/** What a session's workers go without, per CLI. Anything not named here is on. */
+export type CliOff = Partial<Record<HarnessId, { mcpServers: string[]; skills: string[] }>>;
+
 export interface SessionCustomizations {
-  plugins: string[];
+  /** Servers and skills of the CLIs' own configuration that are off in this session. */
+  off?: CliOff;
+  /** Added in Smith, on top of what the CLIs bring. */
   skills: string[];
   mcpServers: Record<string, CustomMCPServer>;
   /**
-   * Which workers each skill, server or plugin applies to, keyed "skill:<id>", "mcp:<id>" or
-   * "plugin:<id>". A missing or empty list means every worker.
+   * Which workers each skill or server added in Smith applies to, keyed "skill:<id>" or
+   * "mcp:<id>". A missing or empty list means every worker.
    */
   targets?: Record<string, string[]>;
 }
@@ -146,6 +162,22 @@ export interface SessionAgentConfig {
   tier?: Tier;
 }
 
+/** What a session's team is doing, or what it is waiting for. */
+export type SessionState = 'working' | 'needs_answer' | 'waiting' | 'paused' | 'planning' | 'completed' | 'failed' | 'idle';
+
+/** The user's remark on one line of a diff. */
+export interface ReviewComment {
+  file: string;
+  line: number;
+  /** The line as it was before the change, for one that was removed. */
+  removed?: boolean;
+  /** What the line says. */
+  code: string;
+  text: string;
+  /** The card the change belongs to, when a turn is looked at. */
+  cardId?: string;
+}
+
 export interface Session {
   id: string;
   name: string;
@@ -159,7 +191,21 @@ export interface Session {
   customizations: SessionCustomizations;
   createdAt: number;
   updatedAt: number;
+  /** The program that started it, when that was not the user. */
+  startedBy?: string;
   cost?: CostBreakdown;
+  /** Worked out for each answer of the API; not stored. */
+  state?: SessionState;
+}
+
+/** A named team to start sessions with. */
+export interface TeamPreset {
+  id: string;
+  name: string;
+  agents: Array<{ agentId: HarnessId; model: string; tier: Tier }>;
+  reviewMode: ReviewMode;
+  /** The servers and skills of the CLIs the team uses; it goes without any others. */
+  tools: Partial<Record<HarnessId, { mcpServers: string[]; skills: string[] }>>;
 }
 
 export interface SessionCreateInput {
@@ -167,9 +213,13 @@ export interface SessionCreateInput {
   repoPath: string;
   baseBranch?: string;
   macroGoal?: string;
-  agents: SessionAgentConfig[];
+  /** Id or name of a saved team, for whatever of agents, reviewMode and off is not given. */
+  team?: string;
+  startedBy?: string;
+  agents?: SessionAgentConfig[];
   reviewMode?: ReviewMode;
-  plugins?: string[];
+  /** Servers and skills of the CLIs that this session goes without. */
+  off?: CliOff;
   skills?: string[];
   customMcpServers?: CustomMCPServer[];
 }
@@ -208,6 +258,24 @@ export interface WorktreeDiffSummary {
   discarded?: boolean;
 }
 
+/** One changed file between two git trees. */
+export interface ChangedFile {
+  file: string;
+  /** The former name of a renamed file. */
+  oldFile?: string;
+  status: 'added' | 'modified' | 'deleted' | 'renamed';
+  additions: number;
+  deletions: number;
+}
+
+/** Files that changed between two trees: a whole branch, or one card within one turn. */
+export interface ChangeSet {
+  cardId?: string;
+  from: string;
+  to: string;
+  files: ChangedFile[];
+}
+
 export type ArtifactType = 'image' | 'mermaid' | 'html' | 'other';
 
 export interface MessageArtifact {
@@ -222,14 +290,34 @@ export interface MessageArtifact {
   description?: string;
 }
 
+/**
+ * What the user wants from a message: work on the goal (build), think a goal through first
+ * (plan), or an answer such as a review or an explanation (ask).
+ */
+export type ChatMode = 'build' | 'plan' | 'ask';
+
+/** A text file the user drops into the chat. */
+export interface ChatFile {
+  name: string;
+  text: string;
+}
+
 export interface GoalChatMessage {
   id: string;
-  sender: 'user' | 'board' | 'system';
+  sender: 'user' | 'board' | 'agent' | 'system';
   /** What the message is about, so the UI can render it appropriately. */
-  kind?: 'goal' | 'info' | 'question' | 'answer' | 'paused' | 'completed' | 'error';
+  kind?: 'goal' | 'info' | 'question' | 'answer' | 'paused' | 'waiting' | 'completed' | 'error' | 'message' | 'reply' | 'plan';
+  /** On a user message: the workers it is addressed to. */
+  to?: string[];
+  /** The worker that wrote a reply, or that a notice about an unanswered message concerns. */
+  peer?: string;
+  /** The user messages this one settles for `peer`. */
+  replyTo?: string[];
   content: string;
   timestamp: number;
   cardId?: string;
+  /** On kind 'plan': the draft this message presents. */
+  planRevision?: number;
   diffSummary?: WorktreeDiffSummary;
   artifacts?: MessageArtifact[];
 }
@@ -247,11 +335,12 @@ export interface AppLevelConfig {
   detectedBinaries?: Record<string, string>;
 }
 
-export interface SmithChat {
-  id: string;
-  sessionId?: string;
-  messages: Array<{ role: 'user' | 'assistant'; content: string }>;
-  running: boolean;
-  error?: string;
-  actions?: string[];
+/** A shell of the in-app terminal. */
+export interface TerminalInfo {
+  ptyId: string;
+  cwd: string;
+  /** The shell. */
+  command: string;
+  /** False where only plain pipes are available, which full-screen programs cannot use. */
+  tty: boolean;
 }

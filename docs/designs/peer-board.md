@@ -408,12 +408,28 @@ The design above is built. These are the places where the code differs from it, 
 - **A hint per peer.** When several peers are idle, the scheduler points each at a different claimable card so two do not race for one. The peer may still claim another.
 - **Rejoin without a probe.** Section 7.1 describes a check that spends no usage for a CLI that gives no reset time. No such check exists that proves a limit has lifted, so the peer rejoins after ten minutes and its first turn is the test.
 - **Silent turns.** Two turns in a row in which a peer makes no board tool call count as a failed turn. This bounds the cost when a CLI cannot reach the board.
+- **Cards everyone left.** Section 7 wakes a peer whenever there is a card it may claim. A peer that was twice shown an unchanged card and left it is not woken for it again. When every available peer has left a card, the user is asked, with what the peers said.
+- **Peers that cannot run.** Sections 7.1 and 10.1 drop reviews when one peer remains. The same applies when the others are logged out or their CLI fails to start. The chat names each card that went in without a review. In Thorough mode, which promises a review of everything, the card waits instead, until a reviewer is back or the user lets it in without.
+- **No empty goals.** The plan card cannot be submitted before there is a work card, and a goal without a single finished work card pauses instead of being verified.
+- **Talking to a peer.** The user can tag a peer in the chat (`@claude-1 …`). It answers in a turn of its own, in any goal state, before other work.
 - **A waiting state.** When every worker is away or the team is waiting for the user, the goal stays running with a `waitingReason` instead of pausing, so work resumes without the user pressing Resume.
 - **No shared-worktree slice.** Per-card worktrees were built directly; the intermediate slice 3 on one shared worktree was skipped. A session whose directory is not a real Git worktree still falls back to working in that directory without scope checks or merges.
 - **Proposals on unowned cards.** A proposal left on a card whose owner has since gone can be answered by any peer.
 
 ### Not verified
 
-- **No live agent run.** The board, tools, scheduler and git flow are tested end to end with scripted peers that call the real MCP endpoint. A turn with a real CLI has not been run. Claude Code's flags were checked against the installed CLI's help; Codex and OpenCode options come from their documentation.
+- **Few live agent runs.** The board, tools, scheduler and git flow are tested end to end with scripted peers that call the real MCP endpoint. `tests/validation/live.validation.ts` runs a small goal with real agents and has passed with OpenCode and a local model. A full goal with Claude Code or Codex has not been run. Claude Code's flags were checked against the installed CLI's help; Codex and OpenCode options come from their documentation.
 - **The limits in section 11** are still the starting guesses.
 - **Usage-limit detection** matches error text and has only been tested against sample messages.
+
+## 20. Plan mode
+
+A goal may start from a finished spec, or from a conversation in which the spec is written.
+
+- **Who.** Every peer of the highest tier that can run. If they all drop out, the next tier takes over.
+- **One at a time.** Peers that answer in parallel ask the user the same thing several times. Each planner therefore reads what the previous one said. A different one opens each time.
+- **One draft.** `plan_write` replaces the shared draft and carries the questions left for the user, so they reach the user as one list. A task list that cannot be parsed is refused, so a draft written by a peer can always be started.
+- **When it is the user's turn.** Once each planner has spoken and has seen the current draft. A planner is woken again only if the draft changed after its turn, at most twice per user message; two that keep rewriting each other wait for the user.
+- **A finished draft changes only for a reason.** Once a planner has answered the user with a draft that leaves no question open, `plan_write` by another is refused unless its `objection` says what is wrong or missing. Otherwise planners polish each other's words, and each rewrite costs another round of reading.
+- **Only the user starts the work.** While a plan is discussed there are no cards, and the board tools that change cards are refused.
+- **A question needs none of this.** "Ask" sends the message to one of the strongest peers, which answers in the chat.

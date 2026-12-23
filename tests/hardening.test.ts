@@ -83,30 +83,68 @@ describe('CLI spawning', () => {
 });
 
 describe('PTY manager', () => {
-  it('runs CRLF-terminated commands without adding a carriage return to their arguments', async () => {
-    const id = 'pty-command-lines';
+  /** Everything a terminal prints until it ends. */
+  const finished = (id: string) => {
     let output = '';
-    const onData = (event: { ptyId: string; data: string }) => {
-      if (event.ptyId === id) output += event.data;
+    return new Promise<{ output: string; code: number | null }>(resolve => {
+      const onData = (event: { ptyId: string; data: string }) => { if (event.ptyId === id) output += event.data; };
+      const onExit = (event: { ptyId: string; code: number | null }) => {
+        if (event.ptyId !== id) return;
+        ptyManager.off('pty:data', onData);
+        ptyManager.off('pty:exit', onExit);
+        resolve({ output, code: event.code });
+      };
+      ptyManager.on('pty:data', onData);
+      ptyManager.on('pty:exit', onExit);
+    });
+  };
+
+  it('is a real terminal: it has a TTY, a size that follows the window, and Ctrl-C', async () => {
+    const done = finished('pty-real');
+    const info = await ptyManager.createPTY('pty-real', scratch, { shell: '/bin/sh', cols: 90, rows: 30 });
+    expect(info).toMatchObject({ ptyId: 'pty-real', cwd: scratch, tty: true });
+    expect(ptyManager.list()).toContainEqual(info);
+    const sees = async (text: string) => {
+      for (let i = 0; i < 200 && !ptyManager.replay('pty-real')?.includes(text); i++) await new Promise(r => setTimeout(r, 20));
+      expect(ptyManager.replay('pty-real')).toContain(text);
     };
-    ptyManager.on('pty:data', onData);
-    const session = ptyManager.createPTY(id, 'test', scratch, '/bin/sh');
+    ptyManager.writePTY('pty-real', 'test -t 0 && stty size\r');
+    await sees('30 90');
+    ptyManager.resizePTY('pty-real', 100, 40);
+    ptyManager.resizePTY('pty-real', -1, 0);
+    ptyManager.writePTY('pty-real', 'stty size\r');
+    await sees('40 100');
+    ptyManager.writePTY('pty-real', 'echo started; sleep 60\r');
+    await sees('\nstarted');
+    ptyManager.writePTY('pty-real', '\x03');
+    // Ctrl-C drops what was typed but not read yet, so wait for the prompt.
+    for (let i = 0; i < 200 && !/\^C\s+\S*[$#] $/.test(ptyManager.replay('pty-real') ?? ''); i++) await new Promise(r => setTimeout(r, 20));
+    ptyManager.writePTY('pty-real', 'exit 3\r');
+    expect((await done).code).toBe(3);
+    expect(ptyManager.replay('pty-real')).toBeUndefined();
+  });
+
+  it('starts with a command, stays open after it, and keeps the settings of the server to itself', async () => {
+    process.env.DIST_PATH = 'server-only';
     try {
-      const closed = new Promise<void>(resolve => session.process.once('close', () => resolve()));
-      ptyManager.writePTY(id, "printf '<%s>' first\r\nprintf '<%s>' second\nexit\r\n");
-      await closed;
-      expect(output).toBe('<first><second>');
+      const done = finished('pty-run');
+      await ptyManager.createPTY('pty-run', scratch, { shell: '/bin/sh', run: `echo "[$DIST_PATH]" 'it'"'"'s'` });
+      ptyManager.writePTY('pty-run', 'echo still here; exit\r');
+      const { output } = await done;
+      expect(output).toContain('$ echo "[$DIST_PATH]"');
+      expect(output).toContain("\n[] it's");
+      // After the prompt, or on a line of its own: what is typed early may be echoed before the prompt.
+      expect(output).toMatch(/(\n|\$ )still here/);
     } finally {
-      ptyManager.off('pty:data', onData);
-      ptyManager.terminatePTY(id);
+      delete process.env.DIST_PATH;
     }
   });
 
   it('survives a shell that cannot be spawned', async () => {
-    const exited = new Promise<void>(resolve => ptyManager.once('pty:exit', () => resolve()));
-    ptyManager.createPTY('pty-missing', 'test', scratch, path.join(scratch, 'no-such-shell'));
-    await exited;
-    expect(ptyManager.getPTY('pty-missing')).toBeUndefined();
+    const done = finished('pty-missing');
+    await ptyManager.createPTY('pty-missing', scratch, { shell: path.join(scratch, 'no-such-shell') });
+    await done;
+    expect(ptyManager.list().some(t => t.ptyId === 'pty-missing')).toBe(false);
   });
 
   it('rejects a working directory that does not exist', async () => {
