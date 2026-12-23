@@ -3,7 +3,7 @@ import { Peer, PeerId } from '../shared/board.ts';
 
 /**
  * Plan mode: the strongest workers think a goal through with the user before any card exists
- * (docs/designs/peer-board.md, section 20). They speak one at a time, so each builds on what the
+ * (docs/designs/peer-board.md, section 13). They speak one at a time, so each builds on what the
  * others said, and share one draft. Who speaks next follows from what each has already seen;
  * nobody leads.
  */

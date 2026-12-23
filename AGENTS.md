@@ -1,61 +1,75 @@
-# Agent Instructions & Guidelines (AGENTS.md)
+# Working on Smith
 
-This file contains operational protocols, constraints, and release procedures that all AI agents working on this codebase must strictly follow.
+Smith is a desktop app in which a leaderless team of coding agents works on a goal through one shared board. It is a local Express/WebSocket server with a React UI, wrapped in a Tauri 2 shell. TypeScript, ESM, Node 22.
 
----
+- How the code fits together: `docs/TECHNICAL_ARCHITECTURE.md`
+- Why the board works the way it does, and its rules: `docs/designs/peer-board.md`
 
-## 🏷️ Version Tagging & Release Protocol
+## Commands
 
-Whenever the user asks to **create a tag or release a new version** (e.g., `vX.Y.Z`):
+| Command | Use |
+|---|---|
+| `npm run server` and `npm run dev` | Server on 4100 and UI on 5173, with reload |
+| `npm run tauri:dev` | The desktop app, with both |
+| `npm run build` | Type check, then build UI and server |
+| `npm test` | Unit and integration tests |
+| `npx vitest run tests/board.test.ts` | One test file |
+| `npm run test:validation` | Checks the app against what the docs promise |
+| `npm run test:validation -- git` | One validation file |
+| `cargo check --manifest-path src-tauri/Cargo.toml` | Desktop shell |
 
-You **MUST** synchronously update all version references across the following files **BEFORE** creating and pushing the git tag:
+**Before committing:** `npm run build` and `npm test`. Also run `npm run test:validation` after changing the board, scheduler, Git work, adapters or chat (CI does not run it), and `cargo check` after changing `src-tauri`.
 
-1. **`package.json`**: Bump `"version": "X.Y.Z"`
-2. **`package-lock.json`**: Update lockfile version (recommended: run `npm version X.Y.Z --no-git-tag-version`)
-3. **`src-tauri/Cargo.toml`**: Bump `version = "X.Y.Z"` under `[package]`
-4. **`src-tauri/Cargo.lock`**: Synchronize lockfile (run `cargo check --manifest-path src-tauri/Cargo.toml`)
-5. **`src-tauri/tauri.conf.json`**: Bump `"version": "X.Y.Z"`
-6. **`Casks/smith.rb`**: Bump `version "X.Y.Z"`
+## Testing
 
-### Step-by-Step Procedure:
+- Both suites open local ports. In a sandbox that blocks listeners they fail for that reason only.
+- Tests store data in a temporary folder, never in the user's `~/.smith`. Anything else you start by hand needs `SMITH_STORAGE_DIR` set to a scratch folder.
+- Use scripted workers (`scheduler.turnRunner`) and temporary Git repositories, as `tests/team.test.ts` does. Do not mock Git or the board.
+- `tests/validation/live.validation.ts` runs real agents and can spend the user's subscription. It is skipped unless `SMITH_LIVE` is set; set it only when asked.
+- `tsc` covers `src` only, so type errors in `tests` and `scripts` do not fail the build.
+- To see the UI without agents: `npm run build && node --import tsx scripts/demo-server.ts`, on port 4199.
+
+## Rules of the design
+
+- **No lead agent.** The server enforces rules and wakes idle workers. It never assigns a card or edits the plan.
+- **`board.ts` does no I/O** and takes its clock as a parameter. Git and storage belong in `board-tools.ts`, `worktree-manager.ts` and the stores.
+- **Workers cannot change the spec.** Only the user can.
+- **Never write to the user's CLI configuration.** Adapters pass everything per run, through flags, environment or temporary files.
+- **Never touch the user's checkout**, except when they merge a session. Git commands that change something run only in a directory that is its own worktree root.
+- **Spawn without a shell**, with argument arrays (`process-utils.ts`).
+- **Secrets are masked** in API responses. The server binds to `127.0.0.1` and checks browser origins.
+
+## Things that are easy to miss
+
+- A new agent CLI needs more than an adapter: search for `HarnessId` and an existing name such as `opencode`.
+- A new or changed REST route also belongs in `openapi.ts`, and in `smith-tools.ts` if MCP clients should have it.
+- `node-pty` is native and cannot be bundled. `scripts/copy-native.mjs` copies it into `dist-server`.
+- The app version is read from `package.json` through `version.ts`. Do not hard-code it.
+- UI colours each carry one meaning (`tailwind.config.js`). Reuse them; corners are at most 4 px.
+- Code comments and validation tests cite sections of `peer-board.md` by number. Keep the numbers, or update the citations.
+- `docs/images` is made by `scripts/screenshots.ts` from the demo server. Do not edit the images by hand.
+
+## Conventions
+
+- The product is called **Smith**. Never write "Smith ADE" or "Autonomous Agentic Development Environment" in the UI, docs or configuration.
+- Commit messages follow Conventional Commits: `feat:`, `fix(ui):`, `chore:`.
+- Update the docs in the same change. `README.md` says what Smith is, for people. `docs/USER_MANUAL.md` says how to use it. This file is for agents; it is loaded in every session, so keep it short.
+
+## Releasing
+
+When asked to tag or release `X.Y.Z`, update **every** version reference before creating the tag:
+
+1. `npm version X.Y.Z --no-git-tag-version` updates `package.json` and `package-lock.json`.
+2. Set the version in `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` and `Casks/smith.rb`.
+3. `cargo check --manifest-path src-tauri/Cargo.toml` updates `src-tauri/Cargo.lock`.
+4. Run `npm run build` and `npm test`.
+5. Commit those six files and push, then tag:
 
 ```bash
-# 1. Bump Node & Tauri versions
-npm version X.Y.Z --no-git-tag-version
-
-# 2. Update Cargo.toml & Cargo.lock
-# (Edit src-tauri/Cargo.toml to version = "X.Y.Z", then run cargo check)
-cargo check --manifest-path src-tauri/Cargo.toml
-
-# 3. Update tauri.conf.json & Casks/smith.rb
-# (Edit src-tauri/tauri.conf.json and Casks/smith.rb to version "X.Y.Z")
-
-# 4. Verify test suite
-npm test
-
-# 5. Commit version bump to main
-git add package.json package-lock.json src-tauri/Cargo.toml src-tauri/Cargo.lock src-tauri/tauri.conf.json Casks/smith.rb
 git commit -m "chore: release vX.Y.Z"
 git push origin main
-
-# 6. Create and push tag
 git tag vX.Y.Z -m "Release vX.Y.Z"
 git push origin vX.Y.Z
 ```
 
----
-
-## 🛠️ Verification & Test Commands
-
-Always verify changes with the following commands before committing:
-
-- **Full Project Build**: `npm run build` (`tsc && npm run build:ui && npm run build:server`)
-- **Tauri Desktop Shell Check**: `cargo check --manifest-path src-tauri/Cargo.toml`
-- **Vitest Test Suite**: `npm test`
-
----
-
-## 📌 Naming Conventions
-
-- The product name is **Smith**.
-- Do **NOT** introduce "Smith ADE" or "Autonomous Agentic Development Environment" in user-facing copy, documentation, or configuration descriptors.
+The tag starts `release.yml`, which builds the installers, commits the new checksums to `Casks/smith.rb` on `main`, and publishes the GitHub release. The cask step ignores a failed push, so check that its commit arrived, then pull.

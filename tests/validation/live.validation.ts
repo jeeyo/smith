@@ -8,8 +8,8 @@ import { TurnRecord } from '../../src/shared/board.ts';
 import { api, createSession, makeRepo, realTurnRunner, start, task, until, untilCompleted, useServer } from './support.ts';
 
 /**
- * Real agents work a tiny goal in a temporary repository, and answer the user. This is the check the design doc lists as never done
- * (section 19, "No live agent run"). It runs agents without permission prompts and may spend
+ * Real agents work a tiny goal in a temporary repository, and answer the user. This is the check the design doc lists as rarely done
+ * (section 15, "Few runs with real agents"). It runs agents without permission prompts and may spend
  * subscription usage, so it only runs when asked for:
  *
  *   SMITH_LIVE=opencode SMITH_LIVE_MODEL=llama/muse-glimmer-1.5_30b npm run test:validation -- live.validation
