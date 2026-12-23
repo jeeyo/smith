@@ -17,7 +17,7 @@ const [harness, ...args] = process.argv.slice(2);
 const mode = process.env.FAKE_AGENT_MODE || 'work';
 const after = flag => args[args.indexOf(flag) + 1];
 
-// Smith asking which models there are, not a turn. Without an answer it offers the aliases.
+// Smith asking which models there are, not a turn. Without an answer it has no list.
 if (harness === 'claude' && args.includes('--input-format')) process.exit(0);
 
 if (args.includes('--version')) {

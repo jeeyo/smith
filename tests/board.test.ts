@@ -242,8 +242,8 @@ describe('Board', () => {
     // With everyone else busy or gone, the original author may try again.
     board.claim('c', a.id);
     board.release('c', a.id, 'cannot do it');
-    board.removeForUsageLimit('claude', 'm', 'limit');
-    board.rejoin('a');
+    board.sendAway(['a', 'b', 'c'], 'failed');
+    board.works('a');
     expect(board.claimBlocker('a', a)).toBeNull();
   });
 
@@ -353,30 +353,36 @@ describe('Board', () => {
     expect(hard.state).toBe('needs_user');
   });
 
-  it('removes a harness and model at its usage limit without penalising its cards, and lets it rejoin', () => {
+  it('sends a peer whose CLI fails away without penalising its card, for longer each time, until it works', () => {
+    const log: string[] = [];
     board = makeBoard([
       { id: 'c1', harness: 'claude', model: 'opus' },
-      { id: 'c2', harness: 'claude', model: 'opus' },
-      { id: 'c3', harness: 'claude', model: 'sonnet' },
       { id: 'o1', harness: 'opencode', model: 'x' }
     ]);
+    const record = board.hooks.onChange;
+    board.hooks.onChange = (entry, b) => { log.push(entry.action); record?.(entry, b); };
     const [a] = start(board, [task('A')]);
     board.claim('c1', a.id);
-    const removed = board.removeForUsageLimit('claude', 'opus', 'usage limit reached', clock + 60_000);
-    expect(removed.sort()).toEqual(['c1', 'c2']);
-    expect(board.activePeers().map(p => p.id).sort()).toEqual(['c3', 'o1']);
-    expect(a.state).toBe('ready');
-    expect(a.bounces).toBe(0);
-    expect(a.failedBy).toEqual([]);
-    expect(board.wakeReason('c1')).toBeNull();
-
-    expect(board.peersDueToRejoin(600_000)).toEqual([]);
-    clock += 60_001;
-    expect(board.peersDueToRejoin(600_000).map(p => p.id).sort()).toEqual(['c1', 'c2']);
-    board.rejoin('c1');
-    expect(board.wakeReason('c1')).toEqual({ kind: 'claimable', cardIds: [a.id] });
-    // It starts with no cards; nothing is handed back.
-    expect(board.cards().filter(c => c.owner === 'c1')).toEqual([]);
+    for (const minutes of [1, 2, 4, 8, 16, 30, 30]) {
+      board.sendAway(['c1'], 'it said no');
+      expect(board.activePeers().map(p => p.id)).toEqual(['o1']);
+      expect(board.wakeReason('c1')).toBeNull();
+      clock += minutes * 60_000 - 1;
+      board.letBackIn();
+      expect(board.data.peers.c1.status, `${minutes} minutes`).toBe('removed');
+      clock += 1;
+      board.letBackIn();
+      expect(board.wakeReason('c1')).toEqual({ kind: 'claimable', cardIds: [a.id] });
+    }
+    expect(a).toMatchObject({ state: 'ready', bounces: 0, failedBy: [] });
+    board.works('c1');
+    board.works('c1');
+    // The user hears of it when it starts and when it is over, not at each attempt.
+    expect(log.filter(x => x === 'peers_removed' || x === 'peer_rejoined')).toEqual(['peers_removed', 'peer_rejoined']);
+    board.sendAway(['c1'], 'it said no');
+    expect(board.data.peers.c1.removed!.rejoinAt).toBe(clock + 60_000);
+    board.letBackIn(true);
+    expect(board.data.peers.c1.status).toBe('active');
   });
 
   it('keeps the spec out of reach: questions go to the user and block dependants', () => {

@@ -112,7 +112,7 @@ beforeEach(() => {
   scheduler.start();
   // The scripted peers stand in for CLIs that may not be installed on this machine.
   for (const harness of ['claude', 'codex', 'opencode', 'cursor']) {
-    agentHealthEngine.setStatus(harness, { agentId: harness, name: harness, installed: true, authenticated: true, status: 'ready', message: 'ok', lastCheckedAt: Date.now() });
+    agentHealthEngine.setStatus(harness, { agentId: harness, name: harness, installed: true, status: 'ready', message: 'ok', lastCheckedAt: Date.now() });
   }
 });
 
@@ -353,7 +353,7 @@ describe('A leaderless team working a goal', () => {
     expect(fs.existsSync(path.join(session.worktree.path, '.git', 'MERGE_HEAD'))).toBe(false);
   });
 
-  it('removes a harness at its usage limit, carries on with the rest, and lets it rejoin', async () => {
+  it('carries on without a worker whose CLI fails, and takes it back when it works', async () => {
     const repo = makeRepo({
       tasks: [
         { title: 'One', description: '1', acceptance: ['1'], fileScope: ['one.txt'] },
@@ -365,27 +365,22 @@ describe('A leaderless team working a goal', () => {
       { agentId: 'opencode', model: 'local/model' }
     ], { reviewMode: 'fast' });
     const board = boardStore.get(session.id);
-    let limitHits = 0;
-    let heldByClaude: string | undefined;
+    let failures = 0;
+    let isWorking = false;
 
     runWith(async (peer, req, t) => {
-      if (peer.harness === 'claude' && limitHits === 0) {
-        limitHits++;
-        const read = await t('board_read');
-        heldByClaude = (await t('card_claim', { cardId: read.claimable[0] })).card.id;
-        return { ok: false, text: '', error: 'limit', usageLimit: { message: 'Claude usage limit reached', resetAt: Date.now() + 120 } };
+      if (peer.harness === 'claude' && !isWorking) {
+        failures++;
+        return { ok: false, text: '', error: 'Something went wrong. Come back later.' };
       }
-      if (peer.harness === 'opencode') {
-        // Both peers wake together; claiming first would leave claude nothing to hold.
-        await until(() => heldByClaude !== undefined, 'claude holds a card');
-        const read = await t('board_read');
-        if (read.cards.some((line: string) => line.includes('[ready verify]'))) {
-          // Hold the last card until the limit has reset, so the rejoin happens mid-goal.
-          await until(() => boardStore.log(session.id).some(e => e.action === 'peers_removed'), 'claude removed');
-          await new Promise(r => setTimeout(r, 200));
-          scheduler.poke(session.id);
-          await until(() => board.data.peers['claude-1'].status === 'active', 'claude rejoined');
-        }
+      if (peer.harness === 'opencode' && !isWorking) {
+        // It holds back while both cards are open, so that the other has a reason to try again.
+        await until(() => failures === 1, 'claude to fail');
+        scheduler.pokeAll();
+        await until(() => failures === 2, 'claude to try again');
+        isWorking = true;
+        scheduler.pokeAll();
+        await until(() => boardStore.log(session.id).some(e => e.action === 'peer_rejoined'), 'claude to work');
       }
       return diligent(peer, req, t);
     });
@@ -393,20 +388,11 @@ describe('A leaderless team working a goal', () => {
     await request(app).post(`/api/v1/sessions/${session.id}/goal`).send({ goal: 'docs/spec.md' });
     await until(() => board.data.goal.status === 'completed', 'goal completed');
 
-    const log = boardStore.log(session.id);
-    expect(log.find(e => e.action === 'peers_removed')?.detail).toBe('claude-1');
-    expect(log.find(e => e.action === 'peer_rejoined')?.detail).toBe('claude-1');
-    expect(limitHits).toBe(1);
-
-    // The card it held went back without counting against anyone, and was finished.
-    const held = board.card(heldByClaude!);
-    expect(held.state).toBe('done');
-    expect(held.bounces).toBe(0);
-    expect(held.failedBy).toEqual([]);
-
-    const chat = sessionChat.history(session.id).map(m => m.content).join('\n');
-    expect(chat).toContain('@claude-1 left the team');
-    expect(chat).toContain('@claude-1 rejoined');
+    expect(board.cards().filter(c => c.bounces > 0 || c.failedBy.length > 0)).toEqual([]);
+    // Two failures, but one message when it starts and one when it is over.
+    const chat = sessionChat.history(session.id).map(m => m.content).filter(m => m.includes('@claude-1 '));
+    expect(chat.filter(m => m.includes('stepped away') && m.includes('Come back later'))).toHaveLength(1);
+    expect(chat.filter(m => m.includes('is working again'))).toHaveLength(1);
   });
 
   it('takes a question to the user and continues with the answer', async () => {
@@ -521,7 +507,7 @@ describe('A leaderless team working a goal', () => {
 });
 
 describe('Sessions', () => {
-  it('gives workers unique peer ids and a suggested tier, and deletes cleanly', async () => {
+  it('gives workers unique peer ids and the middle tier, and deletes cleanly', async () => {
     const repo = makeRepo();
     const session = await createSession(repo, [
       { agentId: 'claude', model: 'claude-opus-5-5' },
@@ -529,8 +515,8 @@ describe('Sessions', () => {
       { agentId: 'antigravity', model: 'gemini' }
     ]);
     expect(Object.keys(session.agents)).toEqual(['claude-1', 'claude-2']);
-    expect(session.agents['claude-1'].config.tier).toBe(3);
-    expect(session.agents['claude-2'].config.tier).toBe(1);
+    expect(session.agents['claude-1'].config.tier).toBe(2);
+    expect(session.agents['claude-2'].config.tier).toBe(2);
 
     const settings = await request(app).put(`/api/v1/sessions/${session.id}/board/settings`).send({ reviewMode: 'thorough' });
     expect(settings.body.reviewMode).toBe('thorough');
@@ -544,7 +530,7 @@ describe('Sessions', () => {
   });
 });
 
-describe('A harness that fails to log in', () => {
+describe('A CLI that does not work', () => {
   it('stops retrying a startup failure before the harness reaches the board', async () => {
     const repo = makeRepo({ tasks: [{ title: 'Review', description: 'review', acceptance: ['reviewed'], fileScope: ['review.md'] }] });
     const session = await createSession(repo, [{ agentId: 'codex', model: 'gpt-6.1-sol' }]);
@@ -573,7 +559,7 @@ describe('A harness that fails to log in', () => {
 
     runWith(async (peer, req, t) => {
       turns++;
-      if (!loggedIn) return { ok: false, text: '', notLoggedIn: true, error: 'Invalid API key · Please run /login' };
+      if (!loggedIn) return { ok: false, text: '', error: 'Invalid API key · Please run /login' };
       return diligent(peer, req, t);
     });
 
@@ -587,15 +573,14 @@ describe('A harness that fails to log in', () => {
     expect(board.cards()[0].bounces).toBe(0);
     expect(sessionChat.history(session.id).some(m => m.kind === 'waiting' && m.content.includes('Please run /login'))).toBe(true);
 
-    // Nothing more is attempted while the CLI is marked not ready.
+    // Nothing more is attempted until its wait is over.
     scheduler.poke(session.id);
     await new Promise(r => setTimeout(r, 100));
     expect(turns).toBe(1);
 
     // The user logs in and the CLIs are re-checked.
     loggedIn = true;
-    agentHealthEngine.setStatus('claude', { agentId: 'claude', name: 'Claude Code', installed: true, authenticated: true, status: 'ready', message: 'ok', lastCheckedAt: Date.now() });
-    scheduler.poke(session.id);
+    scheduler.pokeAll();
     await until(() => board.data.goal.status === 'completed', 'goal completed');
     expect(board.data.goal.waitingReason).toBeUndefined();
   });

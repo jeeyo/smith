@@ -71,9 +71,9 @@ describe('Claude Code', () => {
     expect(seen.filter(a => !a.text)).toHaveLength(2);
   });
 
-  it('still recognises a usage limit', async () => {
+  it('passes on what the CLI said when it failed', async () => {
     const result = await run('claude', [{ type: 'result', is_error: true, result: "You've hit your session limit · resets 3pm" }], { code: 1 });
-    expect(result).toMatchObject({ ok: false, usageLimit: { message: expect.stringContaining('session limit') } });
+    expect(result).toMatchObject({ ok: false, error: "You've hit your session limit · resets 3pm" });
   });
 });
 

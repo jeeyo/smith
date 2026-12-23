@@ -28,12 +28,10 @@ export class OpencodeAdapter implements AgentAdapter {
    */
   async runTurn(request: TurnRequest): Promise<TurnResult> {
     const binary = this.getBinaryPath();
-    const version = await runCli(binary, ['--version'], { timeoutMs: 8000 });
-    const major = Number(version.stdout.match(/(?:^|\s)v?(\d+)\./)?.[1] || 1);
     const off = switchedOff(request);
     const inlineConfig = {
       mcp: {
-        ...offServers(off.mcpServers, major),
+        ...offServers(off.mcpServers),
         ...Object.fromEntries(
           (request.extraMcpServers || [])
             .filter(s => s.id !== 'board')
@@ -49,14 +47,13 @@ export class OpencodeAdapter implements AgentAdapter {
       },
       permission: { edit: 'allow', bash: 'allow', webfetch: 'allow', ...(off.skills.length > 0 ? { skill: Object.fromEntries(off.skills.map(id => [id, 'deny'])) } : {}) }
     };
-    // V2 normally reuses a background service, whose environment cannot receive this
+    // OpenCode normally reuses a background service, whose environment cannot receive this
     // turn's inline config or board token. A private server keeps concurrent turns apart.
-    const flags = major >= 2 ? ['--standalone', '--auto'] : [];
     // What the agent says between its steps is progress; its answer is what follows the last one.
     let answer = '';
     let said = '';
     let failure = '';
-    const res = await runCli(binary, ['run', ...flags, '--format', 'json', '--model', request.model, request.prompt], {
+    const res = await runCli(binary, ['run', '--standalone', '--auto', '--format', 'json', '--model', request.model, request.prompt], {
       cwd: request.cwd,
       timeoutMs: 0,
       env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(inlineConfig) },
@@ -90,12 +87,11 @@ export class OpencodeAdapter implements AgentAdapter {
 }
 
 /**
- * OpenCode 2 replaces a server's whole entry, so the entry that switches it off must be a
- * complete one; its command is never run. OpenCode 1 merges the single field.
+ * OpenCode replaces a server's whole entry, so the entry that switches it off must be a complete
+ * one; its command is never run.
  */
-function offServers(names: string[], major: number): object {
+function offServers(names: string[]): object {
   if (names.length === 0) return {};
-  if (major < 2) return Object.fromEntries(names.map(name => [name, { enabled: false }]));
   return { servers: Object.fromEntries(names.map(name => [name, { type: 'local', command: ['true'], disabled: true }])) };
 }
 

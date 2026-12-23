@@ -27,8 +27,6 @@ import { GoalChatMessage, Session } from '../shared/types.ts';
  * Events: 'turn:started' / 'turn:activity' / 'turn:ended' (TurnRecord).
  */
 
-/** How often a removed peer with no known reset time is let back in to try again. */
-const REJOIN_RECHECK_MS = 10 * 60_000;
 const TICK_INTERVAL_MS = 30_000;
 /** A turn may take as long as it needs, but one that gives no sign of life for this long is ended. */
 const SILENCE_LIMIT_MS = 30 * 60_000;
@@ -54,6 +52,8 @@ async function progressMark(card: Card | undefined): Promise<string | undefined>
   const files = card.worktreePath ? await worktreeManager.fingerprint(card.worktreePath).catch(() => undefined) : undefined;
   return files ?? `card:${card.updatedAt}`;
 }
+
+const RETRY_NOTE = 'Smith keeps trying by itself. If it needs something from you, such as a login, press Re-check in the top bar afterwards.';
 
 export type TurnRunner = (peer: Peer, request: TurnRequest) => Promise<TurnResult>;
 
@@ -85,12 +85,6 @@ export class Scheduler extends EventEmitter {
   private stalledTurns: Map<string, { peer: PeerId; turns: number }> = new Map();
   /** Cards a peer was shown and left, by `session:peer:card`. In memory: a restart asks once more. */
   private left: Map<string, { key: string; looks: number; said: string }> = new Map();
-  /**
-   * Workers whose CLI exits before reaching the board, by `session:harness:model`, with what it
-   * said. The cause may be this model or this session's setup, so it does not condemn the CLI.
-   * Cleared when a turn succeeds or the user re-checks the CLIs.
-   */
-  private outages: Map<string, string> = new Map();
   private stopped = false;
   /** Sessions being deleted. Removing their folders takes a while, and no turn may start meanwhile. */
   private forgotten: Set<string> = new Set();
@@ -118,6 +112,7 @@ export class Scheduler extends EventEmitter {
         const turn = this.running.get(ctx.sessionId)?.get(ctx.peerId);
         if (!turn) return;
         turn.toolCalls += 1;
+        if (turn.toolCalls === 1) boardStore.get(ctx.sessionId).works(ctx.peerId);
         if (tool === 'card_claim' && ok) {
           turn.claimed = true;
           this.poke(ctx.sessionId);
@@ -163,9 +158,10 @@ export class Scheduler extends EventEmitter {
 
   /** Re-examines every running goal, for example after the agent CLIs were re-checked. */
   pokeAll() {
-    this.outages.clear();
     for (const session of sessionStore.list()) {
-      if (boardStore.has(session.id)) this.poke(session.id);
+      if (!boardStore.has(session.id)) continue;
+      boardStore.get(session.id).letBackIn(true);
+      this.poke(session.id);
     }
   }
 
@@ -203,7 +199,7 @@ export class Scheduler extends EventEmitter {
     this.running.delete(sessionId);
     this.history.delete(sessionId);
     this.rotation.delete(sessionId);
-    for (const map of [this.stalledTurns, this.left, this.outages]) {
+    for (const map of [this.stalledTurns, this.left]) {
       for (const key of map.keys()) {
         if (key.startsWith(`${sessionId}:`)) map.delete(key);
       }
@@ -213,7 +209,7 @@ export class Scheduler extends EventEmitter {
   /** The session's board, told which of its peers can run now. */
   board(sessionId: string): Board {
     const board = boardStore.get(sessionId);
-    board.canRun = peer => this.problem(sessionId, peer) === undefined;
+    board.canRun = peer => this.harnessReady(peer);
     return board;
   }
 
@@ -222,7 +218,7 @@ export class Scheduler extends EventEmitter {
     const talk = board.data.brainstorm;
     if (!talk) return;
     if (Array.from(this.running.get(session.id)?.values() || []).some(t => t.planning)) return;
-    for (const peer of board.peersDueToRejoin(REJOIN_RECHECK_MS)) board.rejoin(peer.id);
+    board.letBackIn();
 
     const next = nextSpeaker(board);
     if (next) {
@@ -248,24 +244,9 @@ export class Scheduler extends EventEmitter {
     });
   }
 
-  private outageKey(sessionId: string, peer: Peer): string {
-    return `${sessionId}:${peer.harness}:${peer.model}`;
-  }
-
-  /** Why a peer cannot run a turn now, if it cannot. */
-  private problem(sessionId: string, peer: Peer): string | undefined {
-    if (!this.harnessReady(peer)) return agentHealthEngine.get(peer.harness)?.message || `${peer.harness} is not ready.`;
-    return this.outages.get(this.outageKey(sessionId, peer));
-  }
-
-  /** Tells the user about a worker that dropped out while others carry on. With nobody left, the goal's waiting reason says it. */
-  private announceProblem(board: Board, peer: Peer) {
-    if (board.workingPeers().length === 0) return;
-    sessionChat.post(board.sessionId, {
-      sender: 'board',
-      kind: 'info',
-      content: `@${peer.id} cannot work: ${this.problem(board.sessionId, peer)}\n\nThe others carry on without it. Once it is fixed, press Re-check in the top bar.`
-    });
+  /** Why a peer's CLI cannot run at all, if it cannot. */
+  private problem(peer: Peer): string | undefined {
+    return this.harnessReady(peer) ? undefined : agentHealthEngine.get(peer.harness)?.message || `${peer.harness} is not ready.`;
   }
 
   private harnessReady(peer: Peer): boolean {
@@ -285,13 +266,8 @@ export class Scheduler extends EventEmitter {
       if (busy.has(peer.id)) continue;
       const messages = sessionChat.unanswered(session.id, peer.id);
       if (messages.length === 0) continue;
-      const health = agentHealthEngine.get(peer.harness);
-      const away =
-        peer.status !== 'active'
-          ? `it is away: ${peer.removed?.reason || 'usage limit'}`
-          : !this.harnessReady(peer)
-          ? health?.message || `${peer.harness} is not ready`
-          : undefined;
+      // One that is away is asked all the same: its CLI may work again.
+      const away = this.problem(peer);
       if (away) {
         this.reply(session.id, peer.id, messages, `@${peer.id} cannot answer: ${away}`, false);
         continue;
@@ -339,12 +315,10 @@ export class Scheduler extends EventEmitter {
       if (board.data.goal.status !== 'running') return;
 
       for (const peer of board.activePeers()) {
-        const problem = busy.has(peer.id) ? undefined : this.problem(sessionId, peer);
+        const problem = busy.has(peer.id) ? undefined : this.problem(peer);
         if (problem) board.standDown(peer.id, problem);
       }
-      for (const peer of board.peersDueToRejoin(REJOIN_RECHECK_MS)) {
-        board.rejoin(peer.id);
-      }
+      board.letBackIn();
 
       // Wake idle peers in rotating order so one fast peer does not take every card.
       const peers = board.workingPeers().filter(p => !busy.has(p.id));
@@ -383,8 +357,9 @@ export class Scheduler extends EventEmitter {
 
       if (running.size === 0 && board.data.goal.status === 'running') {
         this.settle(board);
-      } else if (Array.from(running.values()).some(t => !t.messages)) {
-        // Answering the user does not move the goal, so it does not end a wait.
+      } else if (Array.from(running).some(([id, t]) => !t.messages && !board.data.peers[id]?.failures)) {
+        // Answering the user does not move the goal, and a worker that is only trying whether its
+        // CLI works again may not either, so neither ends a wait.
         board.setWaiting(undefined);
       }
     } finally {
@@ -401,13 +376,12 @@ export class Scheduler extends EventEmitter {
 
     const active = board.activePeers();
     const removed = Object.values(board.data.peers).filter(p => p.status === 'removed');
+    const whyAway = removed.map(p => `@${p.id} is away: ${p.removed?.reason || 'its CLI failed'}`).join(' ');
 
     if (active.length === 0) {
-      const resets = removed.map(p => p.removed?.rejoinAt).filter((t): t is number => typeof t === 'number');
-      const when = resets.length > 0 ? ` The earliest reset is ${new Date(Math.min(...resets)).toLocaleString()}.` : '';
       board.setWaiting(
         removed.length > 0
-          ? `Every worker has reached its usage limit, so nobody can work.${when} Work resumes when one rejoins.`
+          ? `No worker can run. ${whyAway} ${RETRY_NOTE}`
           : 'This session has no workers. Add one to continue.'
       );
       return;
@@ -416,7 +390,7 @@ export class Scheduler extends EventEmitter {
     const notReady = active.filter(p => !board.canRun(p));
     if (notReady.length === active.length) {
       const names = Array.from(new Set(notReady.map(p => agentHealthEngine.get(p.harness)?.name || p.harness))).join(', ');
-      const details = Array.from(new Set(notReady.map(p => this.problem(board.sessionId, p)))).join(' ');
+      const details = Array.from(new Set(notReady.map(p => this.problem(p)))).join(' ');
       board.setWaiting(`No worker can run: ${names} is not ready. ${details} Check login and the binary path in App Settings, then re-check the agent CLIs.`.replace(/\s+/g, ' '));
       return;
     }
@@ -450,10 +424,7 @@ export class Scheduler extends EventEmitter {
 
     const stranded = board.strandedReviews();
     if (stranded.length > 0) {
-      const why = Object.values(board.data.peers)
-        .map(p => (p.status === 'removed' ? `@${p.id} is away: ${p.removed?.reason || 'usage limit'}` : this.problem(board.sessionId, p) && `@${p.id} cannot work: ${this.problem(board.sessionId, p)}`))
-        .filter(Boolean)
-        .join(' ');
+      const why = [whyAway, ...notReady.map(p => `@${p.id} cannot work: ${this.problem(p)}`)].filter(Boolean).join(' ');
       board.setWaiting(
         `${stranded.map(c => c.targetId).join(', ')} ${stranded.length === 1 ? 'is' : 'are'} finished, but nobody can review ${stranded.length === 1 ? 'it' : 'them'}. ${why}\n\nIn Thorough mode the work waits for a reviewer. Choose Merge without review to go on without one.`,
         true
@@ -464,7 +435,12 @@ export class Scheduler extends EventEmitter {
     // The remaining cards need a worker that is out of action; they move once it is back.
     const needed = notReady.filter(p => board.claimableFor(p.id).length > 0);
     if (needed.length > 0) {
-      board.setWaiting(`The open cards need ${needed.map(p => `@${p.id}, which cannot work: ${this.problem(board.sessionId, p)}`).join(' or ')} Once it is fixed, press Re-check in the top bar.`);
+      board.setWaiting(`The open cards need ${needed.map(p => `@${p.id}, which cannot work: ${this.problem(p)}`).join(' or ')} Once it is fixed, press Re-check in the top bar.`);
+      return;
+    }
+
+    if (removed.length > 0) {
+      board.setWaiting(`The open cards wait for a worker that is away. ${whyAway} ${RETRY_NOTE}`);
       return;
     }
 
@@ -545,7 +521,7 @@ export class Scheduler extends EventEmitter {
       .then(async ended => {
         clearInterval(watch);
         const result: TurnResult = silence.signal.aborted && !ended.ok
-          ? { ...ended, usageLimit: undefined, notLoggedIn: undefined, timedOut: true, error: `The CLI gave no sign of life for ${Math.round(this.silenceLimitMs / 60_000)} minutes, so its turn was ended.` }
+          ? { ...ended, timedOut: true, error: `The CLI gave no sign of life for ${Math.round(this.silenceLimitMs / 60_000)} minutes, so its turn was ended.` }
           : ended;
         const after = watched && before !== undefined ? await progressMark(board.data.cards[watched.id]).catch(() => undefined) : undefined;
         const holds = (id: string) => !turn.abort.signal.aborted && board.data.cards[id]?.owner === peer.id && board.data.cards[id].state === 'claimed';
@@ -643,48 +619,27 @@ export class Scheduler extends EventEmitter {
     record.endedAt = Date.now();
     delete record.activity;
     record.summary = (result.ok ? result.text : result.error || result.text || '').slice(0, 500);
-    record.outcome = result.usageLimit ? 'usage_limit' : result.timedOut ? 'timeout' : result.ok ? 'ok' : 'failed';
+    record.outcome = result.timedOut ? 'timeout' : result.ok ? 'ok' : 'failed';
 
-    if (result.ok) this.outages.delete(this.outageKey(session.id, peer));
+    if (result.ok) board.works(peer.id);
     if (result.usage) {
       costEngine.recordTurn(session.id, peer.id, peer.model, result.usage, result.costUsd, record.cardId);
     }
 
     const silentKey = `${session.id}:${peer.id}`;
 
-    if (result.usageLimit) {
-      // The harness and model leave the team; their cards go back to the board without penalty.
-      board.removeForUsageLimit(peer.harness, peer.model, result.usageLimit.message, result.usageLimit.resetAt);
-    } else if (result.notLoggedIn) {
-      const current = agentHealthEngine.get(peer.harness);
-      const news = this.harnessReady(peer);
-      agentHealthEngine.setStatus(peer.harness, {
-        agentId: peer.harness,
-        name: current?.name || peer.harness,
-        installed: true,
-        binaryPath: current?.binaryPath,
-        authenticated: false,
-        status: 'not_logged_in',
-        // Keep the CLI's own words: "not logged in" is inferred from them and may be wrong.
-        message: `${current?.name || peer.harness} reported a login problem: ${(result.error || 'no details').slice(0, 300)}`,
-        remediation: 'Log in from the in-app terminal, then re-check.',
-        lastCheckedAt: Date.now()
-      });
-      if (news) this.announceProblem(board, peer);
-    } else if (turn.messages || turn.planning) {
+    if (turn.messages || turn.planning) {
       // A conversation that went wrong is reported in the chat, not held against a card.
+    } else if (!result.ok && turn.toolCalls === 0 && !result.timedOut) {
+      // The CLI does not work now, and why makes no difference: started again at once, it would
+      // fail again. Idle workers with the same CLI and model would run into the same thing. (A
+      // turn that went silent says only that this turn hung.)
+      const busy = this.running.get(session.id);
+      const alike = board.activePeers().filter(p => p.harness === peer.harness && p.model === peer.model && !busy?.has(p.id));
+      const name = agentHealthEngine.get(peer.harness)?.name || peer.harness;
+      board.sendAway(alike.map(p => p.id), `${name} with ${peer.model} failed: ${(result.error || 'it gave no reason').slice(-300)}`);
     } else if (!result.ok) {
       board.turnFailed(peer.id, result.error || 'The turn failed');
-      // Silence says that this turn hung, not that the CLI is broken for every peer using it.
-      if (turn.toolCalls === 0 && !result.timedOut) {
-        // A rejected CLI invocation cannot fail a card it never claimed, so without this the
-        // same worker would be started again at once, without end.
-        const key = this.outageKey(session.id, peer);
-        const news = !this.outages.has(key);
-        const name = agentHealthEngine.get(peer.harness)?.name || peer.harness;
-        this.outages.set(key, `${name} with ${peer.model} failed before reaching the board: ${(result.error || 'no details').slice(0, 300)}`);
-        if (news) this.announceProblem(board, peer);
-      }
     } else if (turn.toolCalls === 0) {
       // A turn that never touched the board changed nothing the team can see. Repeated, it
       // usually means the board tools are not reaching this harness.
@@ -702,7 +657,8 @@ export class Scheduler extends EventEmitter {
     } else if (turn.messages) {
       const answer = result.ok ? result.text.trim() : '';
       this.reply(session.id, peer.id, turn.messages, answer || `@${peer.id} could not answer: ${result.error || 'it ended its turn without saying anything.'}`, !!answer);
-    } else if (!result.usageLimit && !result.notLoggedIn) {
+    } else if (board.data.peers[peer.id]?.status === 'active') {
+      // One whose CLI failed has not looked at the card, so it has not left it either.
       this.noteLeftCard(session.id, board, peer, turn, record.summary);
     }
 

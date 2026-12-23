@@ -37,6 +37,8 @@ Smith is a desktop app in which a leaderless team of coding agents works on a go
 - **Never write to the user's CLI configuration.** Adapters pass everything per run, through flags, environment or temporary files.
 - **Never touch the user's checkout**, except when they merge a session. Git commands that change something run only in a directory that is its own worktree root.
 - **Spawn without a shell**, with argument arrays (`process-utils.ts`).
+- **Nothing about a particular agent or version.** No model names, no CLI version checks, no code for old versions, no reading of error texts to guess a cause. Ask the CLI; if it does not answer, say so or let the user type it.
+- **A failed CLI is a failed CLI.** Whether it was a usage limit, a login or an outage makes no difference to the scheduler: it lets the worker try again later and shows the user what the CLI said.
 - **Secrets are masked** in API responses. The server binds to `127.0.0.1` and checks browser origins.
 
 ## Things that are easy to miss
@@ -44,6 +46,7 @@ Smith is a desktop app in which a leaderless team of coding agents works on a go
 - A new agent CLI needs more than an adapter: search for `HarnessId` and an existing name such as `opencode`.
 - A new or changed REST route also belongs in `openapi.ts`, and in `smith-tools.ts` if MCP clients should have it.
 - `node-pty` is native and cannot be bundled. `scripts/copy-native.mjs` copies it into `dist-server`.
+- Adapters rely on things a CLI update can change: its flags, its output events, the handshakes that list models and tools (`model-discovery.ts`, `cli-tools.ts`), and Cursor's config files. See *Releasing*, step 1.
 - The app version is read from `package.json` through `version.ts`. Do not hard-code it.
 - Limits that stop loops are constants (`LIMITS` in `src/shared/board.ts`), not settings. Leave decisions about the work itself to the agents.
 - UI colours each carry one meaning (`tailwind.config.js`). Reuse them; corners are at most 4 px.
@@ -58,13 +61,14 @@ Smith is a desktop app in which a leaderless team of coding agents works on a go
 
 ## Releasing
 
-When asked to tag or release `X.Y.Z`, update **every** version reference before creating the tag:
+When asked to tag or release `X.Y.Z`, first confirm the agent CLIs, then update **every** version reference before creating the tag:
 
-1. `npm version X.Y.Z --no-git-tag-version` updates `package.json` and `package-lock.json`.
-2. Set the version in `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` and `Casks/smith.rb`.
-3. `cargo check --manifest-path src-tauri/Cargo.toml` updates `src-tauri/Cargo.lock`.
-4. Run `npm run build` and `npm test`.
-5. Commit those six files and push, then tag:
+1. Run `npm run test:validation -- cli`. It checks the installed CLIs: that they accept the flags Smith passes, and still list their models and tools. It costs nothing. Tell the user the version of each CLI, whether it is the newest, and which were skipped because they are not installed. Real turns (their output events, and Cursor's config files) are only checked by `SMITH_LIVE`, which spends usage: ask the user whether to run it. Do not release with a failure here.
+2. `npm version X.Y.Z --no-git-tag-version` updates `package.json` and `package-lock.json`.
+3. Set the version in `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` and `Casks/smith.rb`.
+4. `cargo check --manifest-path src-tauri/Cargo.toml` updates `src-tauri/Cargo.lock`.
+5. Run `npm run build` and `npm test`.
+6. Commit those six files and push, then tag:
 
 ```bash
 git commit -m "chore: release vX.Y.Z"

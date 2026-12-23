@@ -23,6 +23,8 @@ interface TopBarProps {
   onOpenNav?: () => void;
   onToggleFiles?: () => void;
   isFilesOpen?: boolean;
+  /** CLIs with a worker of this session that is away, with what they said. */
+  failingClis?: Record<string, string>;
 }
 
 const HARNESSES: Array<{ id: string; label: string; login: string }> = [
@@ -45,7 +47,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   isTerminalOpen,
   onOpenNav,
   onToggleFiles,
-  isFilesOpen
+  isFilesOpen,
+  failingClis
 }) => (
   <header className="h-14 px-3 md:px-5 pt-[env(safe-area-inset-top)] box-content flex items-center justify-between gap-2 md:gap-4 select-none flex-shrink-0 border-b border-ink-200 bg-ink-25">
     <div className="flex items-center gap-2.5 md:gap-3 min-w-0">
@@ -73,24 +76,25 @@ export const TopBar: React.FC<TopBarProps> = ({
       <div className="hidden xl:flex items-center gap-1 mr-1">
         {HARNESSES.map(h => {
           const health = agentHealth[h.id];
-          const status = health?.status;
+          const failing = health?.status === 'ready' ? failingClis?.[h.id] : undefined;
+          const status = failing ? 'failing' : health?.status;
           const tone =
             status === 'ready'
               ? 'bg-moss-50 text-moss-700'
-              : status === 'not_logged_in'
+              : status === 'failing'
               ? 'bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer'
               : status === 'not_installed'
               ? 'bg-ink-50 text-ink-400'
               : 'bg-butter-50 text-butter-700';
           const dot =
-            status === 'ready' ? 'bg-moss-400' : status === 'not_logged_in' ? 'bg-rose-400' : status === 'not_installed' ? 'bg-ink-300' : 'bg-butter-400';
-          const suffix = status === 'not_logged_in' ? ' · log in' : status === 'not_installed' ? ' · not installed' : '';
+            status === 'ready' ? 'bg-moss-400' : status === 'failing' ? 'bg-rose-400' : status === 'not_installed' ? 'bg-ink-300' : 'bg-butter-400';
+          const suffix = status === 'failing' ? ' · failing' : status === 'not_installed' ? ' · not installed' : '';
           return (
             <button
               key={h.id}
-              onClick={() => status === 'not_logged_in' && onOpenTerminal && onOpenTerminal(h.login)}
-              title={health?.message || h.label}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${tone} ${status === 'not_logged_in' ? '' : 'cursor-default'}`}
+              onClick={() => status === 'failing' && onOpenTerminal && onOpenTerminal(h.login)}
+              title={failing ? `${failing}\n\nClick to log in, if that is the reason.` : health?.message || h.label}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${tone} ${status === 'failing' ? '' : 'cursor-default'}`}
             >
               <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />
               {h.label}

@@ -57,7 +57,7 @@ beforeAll(async () => {
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   config.port = (server.address() as any).port;
   for (const id of ['claude', 'codex', 'opencode', 'cursor']) {
-    agentHealthEngine.setStatus(id, { agentId: id, name: id, installed: true, authenticated: true, status: 'ready', message: 'ok', lastCheckedAt: Date.now() });
+    agentHealthEngine.setStatus(id, { agentId: id, name: id, installed: true, status: 'ready', message: 'ok', lastCheckedAt: Date.now() });
   }
   scheduler.turnRunner = async (_peer, req) => {
     const state = await board(req, 'board_read');

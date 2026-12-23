@@ -11,8 +11,8 @@ A session is a team of workers with its own Git worktree and branch. Create one 
 ![The new-session dialog: name, repository, workers with tiers, and review mode](images/new-session.png)
 
 - **Repository and base branch.** Smith creates the branch `smith/<name>-<id>` and a worktree under `.worktrees/` in the repository. Your own checkout stays as it is until you merge.
-- **Workers.** Each is a CLI and a model. The models come from the CLI itself, so update the CLI to get newer ones. You can add several on the same CLI, but workers on the same CLI and model share one subscription limit.
-- **Tier.** How capable the worker's model is, from 1 to 3. It only matters when you mix strong and weak models: a card can require a minimum tier.
+- **Workers.** Each is a CLI and a model. The models come from the CLI itself, so update the CLI to get newer ones; if it gives no list, type the model. You can add several on the same CLI, but workers on the same CLI and model share one subscription limit.
+- **Tier.** How capable the worker's model is, from 1 to 3. It only matters when you mix strong and weak models: a card can require a minimum tier. Every worker starts at 2, so set it yourself.
 - **MCP servers and skills.** Smith lists what your CLIs have configured. Nothing is picked at first; pick what this session needs and the workers go without the rest. Your CLI configuration is not changed.
 - **Review mode.** See section 6.
 - **Team.** Choose **Save as a new team** to keep this combination under a name. Later changes in the dialog apply to that session only, unless you choose **Save changes**.
@@ -120,10 +120,10 @@ A goal **pauses** when it cannot go on, for example after 40 changes to the plan
 
 Notifications tell you about questions, pauses and finished goals. The desktop app asks for permission at the first one. In a browser, switch them on under **Settings → App & Workspace**.
 
-## 8. Usage limits and CLI problems
+## 8. When a CLI stops working
 
-- **Usage limit.** The workers on that CLI and model leave the team and their cards go back to the board, with the work kept. They rejoin at the reset time, or try again every ten minutes if the CLI gives none.
-- **Logged out or not starting.** The worker is skipped and the chat says why. Fix it, then press the re-check button in the top bar.
+- **A worker steps away** when its CLI fails, whether it reached a usage limit, is logged out or cannot be reached. Its card goes back to the board, with the work kept, and the chat shows what the CLI said.
+- **It tries again by itself,** after a minute at first and later every 30 minutes. If the CLI needs something from you, such as a login, do that and press the re-check button in the top bar. Clicking the CLI's name there opens its login in the terminal.
 - **Nobody left to review.** In Normal mode the card is merged without a review and the chat names it. In Thorough mode it waits for a reviewer, or for you to choose **Merge without review**.
 
 ## 9. Changes and files
@@ -204,6 +204,5 @@ More tools manage sessions, goals, skills and merges; `tools/list` describes the
 
 - **Agents run without asking for permission.** Claude Code, OpenCode and Cursor CLI can run commands and change files anywhere your account can; Codex stays in its workspace sandbox. File scopes are checked when a card is handed in, not while the worker edits. Use Smith where that is acceptable.
 - **Cost figures are estimates** by Claude Code, not charges. The other CLIs report none, so they add nothing to the total.
-- **Cursor CLI** cannot be limited to some MCP servers and skills: its workers use all it has. Listing those of OpenCode needs version 2.
-- **Usage limits** are recognised by the CLI's error text. If the wording changes, the turn counts as an ordinary failure.
+- **Cursor CLI** cannot be limited to some MCP servers and skills: its workers use all it has. OpenCode needs a current version.
 - **Other machines** cannot reach Smith unless you set the `HOST` environment variable.

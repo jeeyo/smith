@@ -626,6 +626,7 @@ export const App: React.FC = () => {
           isRefreshingModels={isRefreshingModels}
           availableModels={availableModels}
           agentHealth={agentHealth}
+          failingClis={Object.fromEntries(Object.values(board?.peers || {}).filter(p => p.removed).map(p => [p.harness, p.removed!.reason]))}
           onOpenTerminal={cmd => (cmd ? void terminals.create(undefined, cmd) : terminals.toggle(workDir))}
           isTerminalOpen={terminals.isOpen}
           onToggleSidebar={() => setIsSidebarCollapsed(prev => !prev)}

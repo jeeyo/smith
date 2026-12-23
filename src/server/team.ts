@@ -310,18 +310,22 @@ async function announce(sessionId: string, entry: BoardLogEntry) {
       // An open question has been put to the user already.
       sessionChat.post(sessionId, { sender: 'board', kind: board.cards().some(c => c.state === 'needs_user') ? 'info' : 'waiting', content: entry.reason || 'Waiting.' });
       break;
-    case 'peers_removed':
+    case 'peers_removed': {
+      // With nobody left, the goal's waiting reason says it.
+      if (board.workingPeers().length === 0) break;
+      const names = (entry.detail || '').split(', ').map(p => `@${p}`).join(', ');
       sessionChat.post(sessionId, {
         sender: 'board',
         kind: 'info',
-        content: `${(entry.detail || '').split(', ').map(p => `@${p}`).join(', ')} left the team: ${entry.reason}. Their cards went back to the board; they rejoin by themselves once the limit resets.`
+        content: `${names} stepped away. ${entry.reason}\n\nThe others carry on. Smith keeps trying by itself; if it needs something from you, such as a login, press Re-check in the top bar afterwards.`
       });
       break;
+    }
     case 'review_waived':
       sessionChat.post(sessionId, { sender: 'board', kind: 'info', cardId: entry.cardId, content: `${entry.cardId} goes in without a review${entry.actor === 'user' ? ', as you chose' : ': no worker other than its author can run right now'}. The final verification still runs.` });
       break;
     case 'peer_rejoined':
-      sessionChat.post(sessionId, { sender: 'board', kind: 'info', content: `@${entry.detail} rejoined the team.` });
+      sessionChat.post(sessionId, { sender: 'board', kind: 'info', content: `@${entry.detail} is working again.` });
       break;
     case 'goal_completed': {
       let diffSummary;

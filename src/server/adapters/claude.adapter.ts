@@ -6,7 +6,7 @@ import { AgentHealthStatus } from '../../shared/types.ts';
 import { HarnessId } from '../../shared/board.ts';
 import { runCli } from '../process-utils.ts';
 import { brief, describeTool, onEvents, retrying } from './activity.ts';
-import { binaryInstalled, configuredBinary, detectNotLoggedIn, detectUsageLimit, switchedOff, versionProbe } from './shared.ts';
+import { binaryInstalled, configuredBinary, lastWords, switchedOff, versionProbe } from './shared.ts';
 
 export class ClaudeAdapter implements AgentAdapter {
   readonly agentId: HarnessId = 'claude';
@@ -150,17 +150,7 @@ export class ClaudeAdapter implements AgentAdapter {
 
     if (!isError) return { ok: true, text, usage, costUsd };
 
-    const combined = `${text}\n${stderr}`;
-    const usageLimit = detectUsageLimit(combined);
-    return {
-      ok: false,
-      text,
-      usage,
-      costUsd,
-      usageLimit,
-      notLoggedIn: !usageLimit && detectNotLoggedIn(combined),
-      error: (text || stderr || `Claude Code exited with code ${code}`).trim().slice(0, 600)
-    };
+    return { ok: false, text, usage, costUsd, error: lastWords(text) || lastWords(stderr) || `Claude Code exited with code ${code}` };
   }
 }
 

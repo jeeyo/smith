@@ -92,15 +92,17 @@ const ACTION_TEXT: Record<string, string> = {
   goal_paused: 'paused the goal',
   goal_resumed: 'resumed the goal',
   goal_waiting: 'is waiting',
-  peers_removed: 'removed from the team',
-  peer_rejoined: 'let back onto the team',
+  peers_removed: 'sent away, since its CLI failed,',
+  retrying: 'let try again',
+  retry_failed: 'sent away again',
+  peer_rejoined: 'saw work again',
   review_mode_set: 'set the review mode',
   team_set: 'set the team',
   unclaimed: 'undid a claim on'
 };
 
 /** Changes worth showing in "Plan changes": who reshaped the plan, and why. */
-const HIDDEN_ACTIONS = new Set(['planner_spoke', 'planning_continued', 'plan_announced', 'workspace_set', 'noted', 'goal_moving', 'limits_set']);
+const HIDDEN_ACTIONS = new Set(['retrying', 'retry_failed', 'planner_spoke', 'planning_continued', 'plan_announced', 'workspace_set', 'noted', 'goal_moving', 'limits_set']);
 
 /** Each column and state gets one pastel, used for its dot and its pills. */
 const COLUMN_TONE: Record<string, { dot: string; pill: string }> = {
@@ -345,7 +347,7 @@ export const CardDetail: React.FC<{
 const PeerChip: React.FC<{ peer: Peer; turn?: TurnRecord }> = ({ peer, turn }) => {
   const removed = peer.status === 'removed';
   const title = removed
-    ? `Away: ${peer.removed?.reason || 'usage limit'}${peer.removed?.rejoinAt ? `. Rejoins about ${new Date(peer.removed.rejoinAt).toLocaleTimeString()}` : ''}`
+    ? `Away: ${peer.removed?.reason || 'its CLI failed'}${peer.removed?.rejoinAt ? `. Tries again about ${new Date(peer.removed.rejoinAt).toLocaleTimeString()}` : ''}`
     : `${HARNESS_LABELS[peer.harness] || peer.harness} · ${peer.model} · tier ${peer.tier} · ${peer.turns} turn(s)${turn ? ` · ${turn.cardId ? `working on ${turn.cardId}` : 'answering you'}` : ''}`;
   return (
     <span

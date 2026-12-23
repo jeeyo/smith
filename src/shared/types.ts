@@ -226,11 +226,9 @@ export interface AgentHealthStatus {
   installed: boolean;
   binaryPath?: string;
   version?: string;
-  authenticated: boolean;
-  status: 'ready' | 'rate_limited' | 'not_logged_in' | 'not_installed' | 'error';
+  status: 'ready' | 'not_installed' | 'error';
   message: string;
   remediation?: string;
-  resetTime?: string;
   lastCheckedAt: number;
 }
 

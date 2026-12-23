@@ -23,7 +23,7 @@ Nobody leads the team. The agents plan on one shared board, claim cards, review 
 - **Checks its own work.** Agents review each other's cards, and every finished goal is verified with your project's own commands.
 - **Asks when it matters.** Questions come to you in the chat, with a desktop notification.
 - **Shows what changed.** Read the diff of a turn or the whole branch, and comment on lines to send them back to the team.
-- **Copes with usage limits.** An agent that hits its limit leaves the team and rejoins after the reset; the others carry on.
+- **Copes with usage limits and outages.** An agent whose CLI stops working steps away and tries again later; the others carry on.
 - **Works for your other agents.** Any MCP client can give a task to a Smith team and collect the result.
 
 ## Install

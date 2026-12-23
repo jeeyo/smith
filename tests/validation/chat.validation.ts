@@ -95,7 +95,7 @@ describe('Tagging a worker', () => {
   });
 
   it.each([
-    ['is logged out', () => setReady('claude', false), 'login'],
+    ['has no CLI that starts', () => setReady('claude', false), 'did not start'],
     ['fails', () => {}, 'it broke']
   ])('says so once when the worker %s', async (_label, prepare, reason) => {
     let turns = 0;

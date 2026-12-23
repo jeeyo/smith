@@ -22,7 +22,7 @@ const http = require('node:http');
 const args = process.argv.slice(2);
 const lines = on => { let rest = ''; process.stdin.on('data', d => { const l = (rest + d).split('\\n'); rest = l.pop(); l.forEach(x => on(JSON.parse(x))); }); };
 const print = x => console.log(JSON.stringify(x));
-if (args[0] === '--version') console.log(process.env.FAKE_VERSION || '2.5.1');
+if (args[0] === '--version') console.log('9.9.9');
 else if (args[0] === 'run') console.log(process.env.OPENCODE_CONFIG_CONTENT);
 else if (args[0] === '-p') lines(m => print({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {
   initialize: { commands: [{ name: 'notes', description: 'Takes notes' }] },
@@ -110,17 +110,13 @@ describe('leaving things out of a run', () => {
     expect(offOverrides({ mcp, off: { mcpServers: ['docs', 'gone'], skills: [] } }, new Map([['docs', 'stdio']]))).toEqual(['-c', 'mcp_servers.docs={command="true",enabled=false}']);
   });
 
-  it.each([['2.5.1', { servers: { docs: { type: 'local', command: ['true'], disabled: true } } }], ['1.3.0', { docs: { enabled: false } }]])('OpenCode %s gets inline config', async (version, expected) => {
-    process.env.FAKE_VERSION = version;
-    try {
-      const turn = { cwd: dir, model: 'm', prompt: 'x', mcp };
-      const run = JSON.parse((await new OpencodeAdapter().runTurn({ ...turn, off: { mcpServers: ['docs', 'board'], skills: ['notes'] } })).text);
-      expect(run.mcp).toMatchObject({ ...expected, board: { enabled: true } });
-      expect(run.permission).toMatchObject({ edit: 'allow', skill: { notes: 'deny' } });
-      expect(JSON.parse((await new OpencodeAdapter().runTurn(turn)).text)).not.toHaveProperty('permission.skill');
-    } finally {
-      delete process.env.FAKE_VERSION;
-    }
+  it('OpenCode gets inline config', async () => {
+    const expected = { servers: { docs: { type: 'local', command: ['true'], disabled: true } } };
+    const turn = { cwd: dir, model: 'm', prompt: 'x', mcp };
+    const run = JSON.parse((await new OpencodeAdapter().runTurn({ ...turn, off: { mcpServers: ['docs', 'board'], skills: ['notes'] } })).text);
+    expect(run.mcp).toMatchObject({ ...expected, board: { enabled: true } });
+    expect(run.permission).toMatchObject({ edit: 'allow', skill: { notes: 'deny' } });
+    expect(JSON.parse((await new OpencodeAdapter().runTurn(turn)).text)).not.toHaveProperty('permission.skill');
   });
 });
 
@@ -134,7 +130,7 @@ describe('a session', () => {
 
     // Not every machine that runs the tests has these CLIs.
     for (const id of ['claude', 'codex'] as const) {
-      agentHealthEngine.setStatus(id, { agentId: id, name: id, installed: true, authenticated: true, status: 'ready', message: 'ok', lastCheckedAt: Date.now() });
+      agentHealthEngine.setStatus(id, { agentId: id, name: id, installed: true, status: 'ready', message: 'ok', lastCheckedAt: Date.now() });
     }
     const seen: Record<string, unknown> = {};
     scheduler.turnRunner = async (peer, req) => { seen[peer.id] = req.off; return { ok: true, text: 'Hello.' }; };

@@ -1,11 +1,14 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { config } from './config.ts';
+import os from 'node:os';
 import { AgentId, DiscoveredModel } from '../shared/types.ts';
 import { runCli } from './process-utils.ts';
+import { askCodex } from './cli-tools.ts';
 import { getAgentAdapter } from './adapters/index.ts';
 import { ClaudeAdapter } from './adapters/claude.adapter.ts';
 
+/**
+ * The models each installed CLI offers, as the CLI itself lists them. Smith names no model: if a
+ * CLI does not answer it has no list, and the user types the model.
+ */
 export class ModelDiscoveryEngine {
   private discoveredModels: Map<string, DiscoveredModel> = new Map();
   private lastRefreshedAt: number = 0;
@@ -41,57 +44,19 @@ export class ModelDiscoveryEngine {
   }
 
   private async discoverCodexModels() {
-    const codexCachePath = path.join(config.homeDir, '.codex', 'models_cache.json');
-    if (fs.existsSync(codexCachePath)) {
-      try {
-        const raw = fs.readFileSync(codexCachePath, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed.models)) {
-          for (const m of parsed.models) {
-            const id = m.slug || m.id;
-            this.discoveredModels.set(`codex:${id}`, {
-              id,
-              name: m.display_name || m.slug || id,
-              agentId: 'codex',
-              provider: 'OpenAI',
-              source: 'cache',
-              isDefault: id === 'gpt-6.1-sol' || id === 'o3-mini',
-              capabilities: {
-                reasoning: Array.isArray(m.supported_reasoning_levels) && m.supported_reasoning_levels.length > 0,
-                speed: m.additional_speed_tiers?.includes('fast') ? 'fast' : 'balanced'
-              }
-            });
-          }
-        }
-      } catch {
-        // Fallback below
-      }
-    }
-
-    // Default presets if cache empty
-    const codexDefaults = ['gpt-6.1-sol', 'o3-mini', 'o1', 'gpt-4o', 'gpt-4.5'];
-    for (const id of codexDefaults) {
-      if (!this.discoveredModels.has(`codex:${id}`)) {
-        this.discoveredModels.set(`codex:${id}`, {
-          id,
-          name: id.toUpperCase(),
-          agentId: 'codex',
-          provider: 'OpenAI',
-          source: 'cli-probe',
-          isDefault: id === 'gpt-6.1-sol'
-        });
-      }
+    const adapter = getAgentAdapter('codex');
+    if (!adapter.isInstalled()) return;
+    const answer = await askCodex(adapter.getBinaryPath(), os.tmpdir(), 'model/list', { limit: 200 });
+    for (const m of answer?.data || []) {
+      if (m.hidden || !m.id) continue;
+      this.discoveredModels.set(`codex:${m.id}`, { id: m.id, name: m.displayName || m.id, agentId: 'codex', provider: 'OpenAI', source: 'cli-probe', isDefault: m.isDefault === true });
     }
   }
 
   private async discoverClaudeModels() {
     const adapter = new ClaudeAdapter();
-    let models = adapter.isInstalled() ? await adapter.listModels() : [];
-    if (!models.length) {
-      // Claude Code's own names for the latest of each line, which do not go out of date.
-      models = ['opus', 'sonnet', 'haiku', 'fable'].map(id => ({ id, name: `Claude ${id[0].toUpperCase()}${id.slice(1)} (latest)`, isDefault: id === 'opus' }));
-    }
-    for (const m of models) {
+    if (!adapter.isInstalled()) return;
+    for (const m of await adapter.listModels()) {
       this.discoveredModels.set(`claude:${m.id}`, { ...m, agentId: 'claude', provider: 'Anthropic', source: 'cli-probe' });
     }
   }
@@ -101,8 +66,8 @@ export class ModelDiscoveryEngine {
     const adapter = getAgentAdapter('opencode');
     if (!adapter.isInstalled()) return;
 
-    // `opencode models` prints one "provider/model" per line.
-    const res = await runCli(adapter.getBinaryPath(), ['models'], { timeoutMs: 8000 });
+    // It prints one "provider/model" per line. A private server answers even if the shared one cannot start.
+    const res = await runCli(adapter.getBinaryPath(), ['models', '--standalone'], { timeoutMs: 15_000 });
     if (res.code !== 0) return;
     for (const line of res.stdout.split('\n')) {
       const id = line.trim();
@@ -136,9 +101,6 @@ export class ModelDiscoveryEngine {
           isDefault: /\bdefault\b/.test(m[3] || '')
         });
       }
-    }
-    if (!this.discoveredModels.has('cursor:auto')) {
-      this.discoveredModels.set('cursor:auto', { id: 'auto', name: 'Auto', agentId: 'cursor', provider: 'Cursor', source: 'cli-probe', isDefault: res.code !== 0 });
     }
   }
 

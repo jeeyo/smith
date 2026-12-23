@@ -116,18 +116,23 @@ Peers idle at the same time are pointed at different cards, but may claim anothe
 
 Two turns in a row without a board tool call count as a failure.
 
-### 7.1 Usage limits
+### 7.1 A CLI that fails
 
-- Every peer on the limited harness and model leaves the team. Their cards return without counting as a bounce, and keep their branch.
-- They rejoin at the reset time. If the CLI gave none, they try again after ten minutes: no check that spends no usage can prove that a limit has lifted.
+A CLI fails for many reasons: a usage limit, a missing login, an outage, a wrong model name. Smith does not try to tell them apart, since that would mean reading texts that change. It goes by what it can see:
+
+- **It failed before the worker reached the board.** The worker steps away, together with idle ones on the same CLI and model. Its card returns without counting as a bounce, and keeps its branch. It tries again after a minute, then after twice as long each time, up to 30 minutes. The first turn that reaches the board ends this.
+- **It failed later in the turn.** The card returns and counts as a bounce, since the card itself may be the cause. If the CLI is still failing, the next turn is the case above.
+
+The user is told once when a worker steps away, with what the CLI said, and once when it works again. **Re-check** in the top bar makes every worker try at once.
+
 - If no other peer can review, work is merged without a review and the chat says so. In Thorough mode it waits for a reviewer or for the user.
 - If every peer is away, the goal waits and goes on by itself.
 
-Peers that are logged out, or whose CLI does not start, are treated the same way until the CLIs are re-checked.
+Peers whose CLI is not installed or does not start are skipped until the CLIs are re-checked.
 
 ### 7.2 Tiers
 
-They matter only in a team of mixed models. A card can set `minTier`. The board raises it when a card has bounced repeatedly at one tier and a higher one exists. A card no peer is good enough for goes to the user.
+They matter only in a team of mixed models. Every worker starts at tier 2 and the user sets the others; Smith does not guess from a model's name. A card can set `minTier`. The board raises it when a card has bounced repeatedly at one tier and a higher one exists. A card no peer is good enough for goes to the user.
 
 ## 8. Changing the plan
 
@@ -203,5 +208,5 @@ The spec can also be written in conversation with the user.
 
 - **Thrash.** A team can spend its turns rearranging the plan. The limits bound the damage; they do not make it good at planning.
 - **Weak reviews.** A peer may pass a card without reading closely. That is why verification runs real commands.
-- **Usage-limit detection** matches error text and was only tested against sample messages.
+- **A limit reached in the middle of a card** counts as one bounce of that card, since Smith cannot tell it from a crash.
 - **Few runs with real agents.** Most tests use scripted peers. The architecture doc lists what has run with each CLI.

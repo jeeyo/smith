@@ -15,7 +15,7 @@ import { MarkdownContent } from '../src/client/components/MarkdownContent.tsx';
 import { GoalChat } from '../src/client/components/GoalChat.tsx';
 import { NewSessionModal } from '../src/client/components/NewSessionModal.tsx';
 import { Board, emptyBoard } from '../src/server/board.ts';
-import { BoardLogEntry, suggestTier, TurnRecord } from '../src/shared/board.ts';
+import { BoardLogEntry, TurnRecord } from '../src/shared/board.ts';
 import { Session } from '../src/shared/types.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -49,7 +49,7 @@ function sampleBoard() {
   board.release('opencode-1', old.id, 'not sure this is needed');
   board.cancel('claude-1', old.id, 'superseded by the guards', board.data.planVersion);
   board.askUser('claude-1', format.id, 'The spec does not say: **JSON** or YAML?');
-  board.removeForUsageLimit('opencode', 'local/x', 'usage limit reached', Date.now() + 3600_000);
+  board.sendAway(['opencode-1'], 'usage limit reached');
   return { board, log, ids: { types: types.id, guards: guards.id, docs: docs.id, format: format.id } };
 }
 
@@ -213,15 +213,6 @@ describe('NewSessionModal', () => {
     const open = renderToStaticMarkup(<NewSessionModal isOpen onClose={noop} availableModels={[]} agentHealth={{}} onCreateSession={async () => null} />);
     for (const text of ['New session', 'Repository path', 'Workers', 'Fast', 'Normal', 'Thorough', 'Create session']) expect(open).toContain(text);
     expect(renderToStaticMarkup(<NewSessionModal isOpen={false} onClose={noop} availableModels={[]} onCreateSession={async () => null} />)).toBe('');
-  });
-
-  it('suggests a tier from the model name', () => {
-    for (const model of ['google/gemini-3.1-pro', 'gemini-3.1-ultra', 'gpt-6.1-sol']) expect(suggestTier(model), model).toBe(3);
-    for (const model of ['minimax-m2', 'something-else']) expect(suggestTier(model), model).toBe(2);
-    for (const model of ['gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gpt-4o-mini', 'o3-mini', 'ollama/qwen3', 'llama/muse-glimmer-1.5_30b']) expect(suggestTier(model), model).toBe(1);
-    expect(suggestTier('claude-opus-5-5')).toBe(3);
-    expect(suggestTier('claude-haiku-5-5')).toBe(1);
-    expect(suggestTier('claude-sonnet-5-5')).toBe(2);
   });
 });
 

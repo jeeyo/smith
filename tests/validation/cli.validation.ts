@@ -1,7 +1,10 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { detectUsageLimit } from '../../src/server/adapters/shared.ts';
+import { getAgentAdapter } from '../../src/server/adapters/index.ts';
+import { listCliTools } from '../../src/server/cli-tools.ts';
+import { ModelDiscoveryEngine } from '../../src/server/model-discovery.ts';
 import { config } from '../../src/server/config.ts';
 import { runCli } from '../../src/server/process-utils.ts';
 import { HarnessId } from '../../src/shared/board.ts';
@@ -41,17 +44,13 @@ describe('Each CLI can work a whole goal through its adapter', () => {
   });
 });
 
-describe('Section 7.1: usage limits are recognised', () => {
-  // Messages found in the Claude Code 2.1.352 binary.
-  it.each(["You've hit your limit", "You've hit your usage limit", "You've hit your session limit"])('%s', message => {
-    expect(detectUsageLimit(`${message} · resets 3pm`)?.resetAt).toBeTypeOf('number');
-  });
-
-  it('and take the worker off the team without penalising its card', async () => {
+describe('Section 7.1: a CLI that fails', () => {
+  it('sends its worker away without penalising its card, with what it said', async () => {
     process.env.FAKE_AGENT_MODE = 'limit';
     const { board } = await start([task('Work', 'a.txt')], [{ agentId: 'claude', model: 'opus' }]);
     await until(() => !!board.data.goal.waitingReason || board.data.goal.status !== 'running', 'the limit was handled');
     expect(board.data.peers['claude-1'].status).toBe('removed');
+    expect(board.data.goal.waitingReason).toContain("You've hit your usage limit");
     expect(board.cards()[0].bounces).toBe(0);
   });
 });
@@ -76,4 +75,22 @@ describe('The installed CLIs accept the flags Smith passes', () => {
     expect(flags.length).toBeGreaterThan(0);
     expect(flags.filter(f => !new RegExp(`(^|[\\s,])${f}(?![\\w-])`, 'm').test(text))).toEqual([]);
   });
+});
+
+/** What Smith reads from the real CLIs without a prompt, so it costs nothing. A new version may change it. */
+describe('The installed CLIs still answer the questions Smith asks', () => {
+  for (const harness of HARNESSES) it(harness, async ctx => {
+    const fakes = config.agentBinaries;
+    config.agentBinaries = { ...realBinaries };
+    try {
+      ctx.skip(!getAgentAdapter(harness).isInstalled(), `${harness} is not installed`);
+      const engine = new ModelDiscoveryEngine();
+      await engine.settled();
+      expect(engine.getModels(harness).length, 'models').toBeGreaterThan(0);
+      const [tools] = await listCliTools([harness], fs.mkdtempSync(path.join(os.tmpdir(), 'smith-tools-')), true);
+      expect(tools.error, 'MCP servers and skills').toBeUndefined();
+    } finally {
+      config.agentBinaries = fakes;
+    }
+  }, 40_000);
 });

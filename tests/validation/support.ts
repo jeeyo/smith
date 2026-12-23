@@ -161,9 +161,8 @@ export function setReady(harness: HarnessId, ready = true) {
     agentId: harness,
     name: harness,
     installed: true,
-    authenticated: ready,
-    status: ready ? 'ready' : 'not_logged_in',
-    message: ready ? 'ok' : 'Please run /login',
+    status: ready ? 'ready' : 'error',
+    message: ready ? 'ok' : 'it did not start',
     lastCheckedAt: Date.now()
   });
 }

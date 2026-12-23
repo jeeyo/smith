@@ -37,14 +37,11 @@ describe('Turns that achieve nothing are bounded', () => {
 });
 
 describe('A goal that cannot move says so', () => {
-  const LIMIT = { usageLimit: { message: 'usage limit reached', resetAt: Date.now() + 3600_000 } };
   it.each([
-    ['reaches its usage limit', 'normal', LIMIT],
-    ['reaches its usage limit', 'thorough', LIMIT],
-    ['turns out to be logged out', 'thorough', { notLoggedIn: true }]
-  ])('when the only possible reviewer %s, in %s mode', async (_label, reviewMode, failure) => {
+    'normal', 'thorough'
+  ])('when the CLI of the only possible reviewer fails, in %s mode', async reviewMode => {
     runScript(async (peer, tool) => {
-      if (peer.harness === 'opencode') return { ok: false, text: '', error: 'unavailable', ...failure };
+      if (peer.harness === 'opencode') return { ok: false, text: '', error: 'unavailable' };
       const card = await take(tool);
       if (card) await finishCard(tool, card);
     });
@@ -106,11 +103,13 @@ describe('One worker in trouble does not stop the others', () => {
     expect(notices[0].content).toContain('@claude-2');
   });
 
-  it('a card held by a worker that is logged out goes to another, without counting as a failure', async () => {
+  it('a card held by a worker whose CLI stops working goes to another, without counting as a failure', async () => {
+    let turns = 0;
     runScript(async (peer, tool, request) => {
       if (peer.harness === 'opencode') return competent(peer, tool, request);
-      await take(tool);
-      return { ok: false, text: '', error: 'Please run /login', notLoggedIn: true };
+      // It takes the card in one turn and cannot start the next.
+      if (++turns === 1) return void (await take(tool));
+      return { ok: false, text: '', error: 'Please run /login' };
     });
     setReady('opencode', false);
     const { board } = await start([task('One', 'a.txt')], [...ONE, { agentId: 'opencode', model: 'local/m' }]);
@@ -128,6 +127,26 @@ describe('One worker in trouble does not stop the others', () => {
     await until(() => !!board.data.goal.waitingReason, 'a waiting reason', 4000);
     expect(board.data.goal.waitingReason).toContain('@opencode-1');
     setReady('opencode');
+    scheduler.pokeAll();
+    await untilCompleted(board, 4000);
+  });
+});
+
+describe('Section 7.1: a CLI that keeps failing', () => {
+  it('waits, instead of asking the user, when the open card needs that worker', async () => {
+    let isWorking = false;
+    runScript(async (peer, tool, request) => (peer.harness === 'opencode' && !isWorking ? { ok: false, text: '', error: 'no luck' } : competent(peer, tool, request)));
+    const { board, session } = await start([task('Hard', 'a.txt', { minTier: 3 })], [{ agentId: 'claude', model: 'opus', tier: 1 }, { agentId: 'opencode', model: 'local/m', tier: 3 }]);
+    await until(() => !!board.data.goal.waitingReason, 'a waiting reason', 4000);
+    expect(board.data.goal).toMatchObject({ status: 'running', waitingReason: expect.stringContaining('no luck') });
+    // Trying again in vain is not worth another message.
+    const messages = sessionChat.history(session.id).length;
+    scheduler.pokeAll();
+    await until(() => board.data.peers['opencode-1'].failures === 2, 'the second attempt', 4000);
+    await new Promise(r => setTimeout(r, 50));
+    expect(sessionChat.history(session.id)).toHaveLength(messages);
+    expect(board.cards()[0].state).toBe('ready');
+    isWorking = true;
     scheduler.pokeAll();
     await untilCompleted(board, 4000);
   });

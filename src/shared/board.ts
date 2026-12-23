@@ -5,6 +5,8 @@
 
 export type PeerId = string;
 export type HarnessId = 'claude' | 'codex' | 'opencode' | 'cursor';
+/** The user sets it; Smith does not guess it from a model's name. */
+export const DEFAULT_TIER: Tier = 2;
 export type Tier = 1 | 2 | 3;
 
 export type CardKind = 'plan' | 'work' | 'review' | 'verify' | 'merge-conflict';
@@ -89,8 +91,10 @@ export interface Peer {
   model: string;
   tier: Tier;
   status: PeerStatus;
-  /** Set while removed for a usage limit. */
+  /** Set while its CLI does not work; it is let back in at `rejoinAt` to try again. */
   removed?: { reason: string; at: number; rejoinAt?: number };
+  /** Times in a row its CLI failed before reaching the board. */
+  failures?: number;
   turns: number;
 }
 
@@ -103,6 +107,9 @@ export const LIMITS = {
   maxDelegationChain: 2,
   /** Changes to a plan before the user is asked. Making the first plan does not count. */
   maxPlanEdits: 40,
+  /** A worker whose CLI fails tries again after this long, then twice as long, up to the longest. */
+  firstRetryMs: 60_000,
+  longestRetryMs: 30 * 60_000,
   readyWaitMs: 30 * 60_000,
   offerMs: 10 * 60_000,
   /** The longest texts a peer may write. Longer ones are refused, so nothing is lost unnoticed. */
@@ -235,19 +242,10 @@ export interface TurnRecord {
   cardId?: string;
   startedAt: number;
   endedAt?: number;
-  outcome?: 'ok' | 'failed' | 'usage_limit' | 'timeout';
+  outcome?: 'ok' | 'failed' | 'timeout';
   summary?: string;
   /** While it runs: the last thing its CLI reported, and when it last gave a sign of life. */
   activity?: TurnActivity;
   /** Set once the turn has ended, when it changed files. */
   changes?: TurnChange[];
-}
-
-/** Suggests a tier from a model name; the user can change it. */
-export function suggestTier(model: string): Tier {
-  const m = (model || '').toLowerCase();
-  // Short words must stand alone: "gemini" and "minimax" are not "mini".
-  if (/qwen|deepseek|llama/.test(m) || /(?<![a-z])(haiku|mini|nano|lite|flash|small|local)(?![a-z])/.test(m)) return 1;
-  if (/opus|fable|mythos|ultra|\bo1\b|\bo3\b|pro\b|gpt-5|gpt-6/.test(m)) return 3;
-  return 2;
 }

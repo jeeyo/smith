@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { Session, SessionAgentConfig, SessionCreateInput } from '../../shared/types.ts';
-import { ReviewMode, suggestTier, Tier } from '../../shared/board.ts';
+import { DEFAULT_TIER, ReviewMode, Tier } from '../../shared/board.ts';
 import { worktreeManager } from '../worktree-manager.ts';
 import { costEngine } from '../cost-engine.ts';
 import { sessionStore, getSession } from '../session-store.ts';
@@ -32,7 +32,7 @@ export function buildWorkers(agents: SessionAgentConfig[] | undefined): Session[
     let id = (cfg.workerId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '-');
     if (!id || workers[id]) id = `${cfg.agentId}-${counts[cfg.agentId]}`;
     while (workers[id]) id = `${id}-x`;
-    const tier = [1, 2, 3].includes(cfg.tier as number) ? (cfg.tier as Tier) : suggestTier(cfg.model);
+    const tier = [1, 2, 3].includes(cfg.tier as number) ? (cfg.tier as Tier) : DEFAULT_TIER;
     workers[id] = { config: { workerId: id, agentId: cfg.agentId, model: cfg.model, tier } };
   }
   return workers;

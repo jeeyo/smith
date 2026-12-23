@@ -92,7 +92,7 @@ function listClaude(bin: string, cwd: string): Promise<Listing> {
   }));
 }
 
-/** OpenCode 2 lists both through its own server; a private one is started on a free port. */
+/** OpenCode lists both through its own server; a private one is started on a free port. */
 function listOpencode(bin: string, cwd: string): Promise<Listing> {
   const password = Math.random().toString(36).slice(2);
   return withCli(bin, ['serve', '--port', '0'], { cwd, env: { OPENCODE_SERVER_PASSWORD: password } }, async proc => {
@@ -110,7 +110,7 @@ function listOpencode(bin: string, cwd: string): Promise<Listing> {
         signal: AbortSignal.timeout(TIMEOUT_MS)
       });
       const data = res.ok ? (await res.json())?.data : undefined;
-      if (!Array.isArray(data)) throw new Error('this version cannot list its skills; OpenCode 2 or later is needed');
+      if (!Array.isArray(data)) throw new Error('it did not list its tools; a newer OpenCode may be needed');
       return data;
     };
     // Skills are found while the server runs: its own at once, the user's a moment later. The
@@ -134,6 +134,23 @@ function listOpencode(bin: string, cwd: string): Promise<Listing> {
   });
 }
 
+/** One question to Codex's app server, which answers without a prompt. */
+export function askCodex(bin: string, cwd: string, method: string, params: object): Promise<any> {
+  return withCli(bin, ['app-server'], { cwd, stdin: true }, proc => new Promise((resolve, reject) => {
+    const send = (message: object) => proc.stdin!.write(`${JSON.stringify(message)}\n`);
+    jsonLines(proc, message => {
+      if (message.error) return reject(new Error(String(message.error.message).slice(0, 200)));
+      if (message.id === 1) {
+        send({ method: 'initialized' });
+        send({ id: 2, method, params });
+      } else if (message.id === 2) {
+        resolve(message.result);
+      }
+    });
+    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'smith', title: 'Smith', version: '1' } } });
+  }));
+}
+
 /** Codex: servers from `codex mcp list --json`, skills from its app server. */
 async function listCodex(bin: string, cwd: string): Promise<Listing> {
   const [servers, skills] = await Promise.all([
@@ -141,19 +158,7 @@ async function listCodex(bin: string, cwd: string): Promise<Listing> {
       if (res.code !== 0) throw new Error((res.stderr.trim() || 'it could not list its MCP servers').slice(0, 200));
       return JSON.parse(res.stdout) as any[];
     }),
-    withCli(bin, ['app-server'], { cwd, stdin: true }, proc => new Promise<any[]>((resolve, reject) => {
-      const send = (message: object) => proc.stdin!.write(`${JSON.stringify(message)}\n`);
-      jsonLines(proc, message => {
-        if (message.error) return reject(new Error(String(message.error.message).slice(0, 200)));
-        if (message.id === 1) {
-          send({ method: 'initialized' });
-          send({ id: 2, method: 'skills/list', params: { cwds: [cwd] } });
-        } else if (message.id === 2) {
-          resolve((message.result?.data || []).flatMap((entry: any) => entry.skills || []));
-        }
-      });
-      send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'smith', title: 'Smith', version: '1' } } });
-    }))
+    askCodex(bin, cwd, 'skills/list', { cwds: [cwd] }).then(result => (result?.data || []).flatMap((entry: any) => entry.skills || []) as any[])
   ]);
   return {
     mcpServers: servers.map(s => ({ id: s.name, name: s.name })),

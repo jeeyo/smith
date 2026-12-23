@@ -5,7 +5,7 @@ import { AgentAdapter, TurnRequest, TurnResult } from './types.ts';
 import { AgentHealthStatus } from '../../shared/types.ts';
 import { HarnessId } from '../../shared/board.ts';
 import { runCli } from '../process-utils.ts';
-import { binaryInstalled, configuredBinary, detectNotLoggedIn, detectUsageLimit, switchedOff, versionProbe } from './shared.ts';
+import { binaryInstalled, configuredBinary, lastWords, switchedOff, versionProbe } from './shared.ts';
 
 export class CodexAdapter implements AgentAdapter {
   readonly agentId: HarnessId = 'codex';
@@ -116,15 +116,7 @@ export function offOverrides(request: Pick<TurnRequest, 'off' | 'extraMcpServers
 export function plainResult(name: string, res: { stdout: string; stderr: string; code: number; spawnError?: string }): TurnResult {
   const text = res.stdout.trim();
   if (res.code === 0) return { ok: true, text };
-  const combined = `${res.stdout}\n${res.stderr}`;
-  const usageLimit = detectUsageLimit(combined);
-  return {
-    ok: false,
-    text,
-    usageLimit,
-    notLoggedIn: !usageLimit && detectNotLoggedIn(combined),
-    error: (res.spawnError || res.stderr.trim() || text || `${name} exited with code ${res.code}`).slice(0, 600)
-  };
+  return { ok: false, text, error: lastWords(res.spawnError || res.stderr) || lastWords(text) || `${name} exited with code ${res.code}` };
 }
 
 export const codexAdapter = new CodexAdapter();

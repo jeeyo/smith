@@ -115,7 +115,7 @@ export async function taskResult(session: Session) {
       ? { questions: cards.filter(c => c.state === 'needs_user').map(c => ({ cardId: c.id, title: c.title, question: c.thread.filter(n => n.kind === 'question').at(-1)?.text || 'How should the team proceed?' })) }
       : {}),
     ...(answers.length > 0 ? { answers } : {}),
-    team: Object.values(data.peers).map(p => ({ id: p.id, model: p.model, tier: p.tier, ...(p.status === 'removed' ? { away: p.removed?.reason || 'usage limit' } : {}) })),
+    team: Object.values(data.peers).map(p => ({ id: p.id, model: p.model, tier: p.tier, ...(p.status === 'removed' ? { away: p.removed?.reason || 'its CLI failed' } : {}) })),
     running: scheduler.runningTurns(session.id).map(t => ({ worker: t.peer, cardId: t.cardId, doing: t.activity?.text, seconds: Math.round((Date.now() - t.startedAt) / 1000) })),
     cards: cards.map(c => ({ id: c.id, kind: c.kind, title: c.title, state: c.state, ...(c.result?.summary ? { summary: c.result.summary } : {}) })),
     repoPath: session.repoPath,

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X, Plus, Trash2, Users, ShieldCheck, Sliders } from 'lucide-react';
 import { AgentHealthStatus, CliOff, DiscoveredModel, SessionCreateInput, TeamPreset } from '../../shared/types.ts';
-import { HarnessId, ReviewMode, suggestTier, Tier } from '../../shared/board.ts';
+import { DEFAULT_TIER, HarnessId, ReviewMode, Tier } from '../../shared/board.ts';
 import { missingPicks, offExcept, picksFrom } from '../../shared/team-presets.ts';
 import { CliToolPicker, useCliTools } from './CliToolPicker.tsx';
 import { TeamPicker } from './TeamPicker.tsx';
@@ -12,8 +12,6 @@ export interface WorkerSlot {
   agentId: HarnessId;
   model: string;
   tier: Tier;
-  /** True once the user has set the tier by hand, so a model change no longer overrides it. */
-  tierPinned?: boolean;
 }
 
 interface NewSessionModalProps {
@@ -57,7 +55,6 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
     const health = agentHealth?.[id];
     if (!health) return { usable: true };
     if (!health.installed || health.status === 'not_installed') return { usable: false, label: 'not installed' };
-    if (health.status === 'not_logged_in') return { usable: true, label: 'login needed' };
     if (health.status === 'error') return { usable: false, label: 'not working' };
     return { usable: true };
   };
@@ -82,7 +79,7 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
       const picks: HarnessId[] = usable.length >= 2 ? usable.slice(0, 2) : usable.length === 1 ? [usable[0], usable[0]] : ['claude'];
       return picks.map(h => {
         const model = defaultModel(h);
-        return { key: newKey(), agentId: h, model, tier: suggestTier(model) };
+        return { key: newKey(), agentId: h, model, tier: DEFAULT_TIER };
       });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -114,7 +111,7 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
   const selectTeam = (next: TeamPreset | null, fill: boolean) => {
     setTeam(next);
     if (!next || !fill) return;
-    setWorkers(next.agents.map(a => ({ ...a, key: newKey(), tierPinned: true })));
+    setWorkers(next.agents.map(a => ({ ...a, key: newKey() })));
     setReviewMode(next.reviewMode);
     setOff({});
   };
@@ -127,7 +124,6 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
         if (w.key !== key) return w;
         const next = { ...w, ...patch };
         if (patch.agentId && patch.agentId !== w.agentId) next.model = defaultModel(patch.agentId);
-        if ((patch.model !== undefined || patch.agentId) && !next.tierPinned) next.tier = suggestTier(next.model);
         return next;
       })
     );
@@ -136,7 +132,7 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
   const addWorker = () => {
     const harness = ((Object.keys(HARNESS_LABELS) as HarnessId[]).find(h => harnessState(h).usable) || 'claude') as HarnessId;
     const model = defaultModel(harness);
-    setWorkers(prev => [...prev, { key: newKey(), agentId: harness, model, tier: suggestTier(model) }]);
+    setWorkers(prev => [...prev, { key: newKey(), agentId: harness, model, tier: DEFAULT_TIER }]);
   };
 
   const complete = workers.filter(w => w.model.trim());
@@ -280,7 +276,7 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
                       <select
                         value={w.tier}
                         title="How capable this model is. A card can require a minimum tier."
-                        onChange={e => updateWorker(w.key, { tier: Number(e.target.value) as Tier, tierPinned: true })}
+                        onChange={e => updateWorker(w.key, { tier: Number(e.target.value) as Tier })}
                         className="bg-ink-0 rounded-lg px-2 py-1.5 text-ink-800 focus:outline-none"
                       >
                         <option value={1}>Tier 1</option>

@@ -9,10 +9,10 @@ export class AgentHealthEngine {
   constructor() {
     const now = Date.now();
     const defaults: Record<AgentId, AgentHealthStatus> = {
-      claude: { agentId: 'claude', name: 'Claude Code', installed: true, authenticated: true, status: 'ready', message: 'Checking…', lastCheckedAt: now },
-      codex: { agentId: 'codex', name: 'OpenAI Codex', installed: true, authenticated: true, status: 'ready', message: 'Checking…', lastCheckedAt: now },
-      opencode: { agentId: 'opencode', name: 'OpenCode', installed: true, authenticated: true, status: 'ready', message: 'Checking…', lastCheckedAt: now },
-      cursor: { agentId: 'cursor', name: 'Cursor CLI', installed: true, authenticated: true, status: 'ready', message: 'Checking…', lastCheckedAt: now }
+      claude: { agentId: 'claude', name: 'Claude Code', installed: true, status: 'ready', message: 'Checking…', lastCheckedAt: now },
+      codex: { agentId: 'codex', name: 'OpenAI Codex', installed: true, status: 'ready', message: 'Checking…', lastCheckedAt: now },
+      opencode: { agentId: 'opencode', name: 'OpenCode', installed: true, status: 'ready', message: 'Checking…', lastCheckedAt: now },
+      cursor: { agentId: 'cursor', name: 'Cursor CLI', installed: true, status: 'ready', message: 'Checking…', lastCheckedAt: now }
     };
     for (const [id, s] of Object.entries(defaults)) {
       this.cache.set(id as AgentId, s);
@@ -72,7 +72,6 @@ export class AgentHealthEngine {
         agentId,
         name: agentId,
         installed: false,
-        authenticated: false,
         status: 'error',
         message: err.message || 'Probe failed',
         lastCheckedAt: Date.now()

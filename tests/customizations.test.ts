@@ -45,7 +45,7 @@ beforeAll(() => {
   addServer({ id: 'github', name: 'GitHub', command: 'npx', args: ['-y', 'gh'], env: { GITHUB_PERSONAL_ACCESS_TOKEN: '${GITHUB_TOKEN}' }, enabled: false, inputs: [{ key: 'GITHUB_TOKEN', label: 'Token', secret: true }] });
   addServer({ id: 'filesystem', name: 'Filesystem', command: 'npx', args: ['-y', 'fs', '${WORKDIR}'], enabled: false });
   for (const harness of ['claude', 'codex', 'opencode']) {
-    agentHealthEngine.setStatus(harness, { agentId: harness, name: harness, installed: true, authenticated: true, status: 'ready', message: 'ok', lastCheckedAt: Date.now() });
+    agentHealthEngine.setStatus(harness, { agentId: harness, name: harness, installed: true, status: 'ready', message: 'ok', lastCheckedAt: Date.now() });
   }
 });
 

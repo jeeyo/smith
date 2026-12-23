@@ -1,7 +1,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import request from 'supertest';
 import { app, server } from '../src/server/index.ts';
-import { detectNotLoggedIn, detectUsageLimit } from '../src/server/adapters/shared.ts';
+import { lastWords } from '../src/server/adapters/shared.ts';
 import { issueTurnToken, revokeTurnToken } from '../src/server/mcp-server.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,59 +18,15 @@ afterAll(() => {
   server.close();
 });
 
-describe('usage-limit detection', () => {
-  const now = new Date('2026-11-13T10:00:00').getTime();
-
-  it('reads an epoch reset time', () => {
-    const hit = detectUsageLimit('Claude AI usage limit reached|1763049600', now)!;
-    expect(hit.resetAt).toBe(1763049600 * 1000);
-  });
-
-  it('reads a clock time, rolling to tomorrow when it has passed', () => {
-    const later = detectUsageLimit("You've hit your usage limit. Try again at 8:30 PM.", now)!;
-    expect(new Date(later.resetAt!).getHours()).toBe(20);
-    expect(new Date(later.resetAt!).getMinutes()).toBe(30);
-    expect(later.resetAt!).toBeGreaterThan(now);
-
-    const earlier = detectUsageLimit('5-hour limit reached ∙ resets 3am', now)!;
-    expect(new Date(earlier.resetAt!).getHours()).toBe(3);
-    expect(earlier.resetAt! - now).toBeGreaterThan(0);
-    expect(earlier.resetAt! - now).toBeLessThan(24 * 3600_000);
-  });
-
-  it('reads a duration', () => {
-    const hit = detectUsageLimit('Rate limit exceeded. Please try again in 2 hours 15 minutes.', now)!;
-    expect(hit.resetAt).toBe(now + 135 * 60_000);
-    expect(detectUsageLimit('usage limit reached, resets in 45 minutes', now)!.resetAt).toBe(now + 45 * 60_000);
-    expect(detectUsageLimit('usage limit reached while working in src/', now)!.resetAt).toBeUndefined();
-  });
-
-  it('reports a limit without a reset time when none is given', () => {
-    const hit = detectUsageLimit('Error: quota exceeded for this account', now)!;
-    expect(hit.message).toContain('quota exceeded');
-    expect(hit.resetAt).toBeUndefined();
-  });
-
-  it('does not mistake ordinary failures for limits', () => {
-    expect(detectUsageLimit('TypeError: cannot read properties of undefined', now)).toBeUndefined();
-    expect(detectUsageLimit('Tests failed: 3 of 10', now)).toBeUndefined();
-  });
-
-  it('ignores limit and login words in the work earlier in the transcript', () => {
-    const work = ['Editing src/rate-limit.ts: return 429 when the rate limit is exceeded, retry in 5 minutes', 'Added 401 Unauthorized handling'];
-    const transcript = [...work, ...Array.from({ length: 20 }, (_, i) => `step ${i}`), 'Error: tests failed'].join('\n');
-    expect(detectUsageLimit(transcript, now)).toBeUndefined();
-    expect(detectNotLoggedIn(transcript)).toBe(false);
-    expect(detectUsageLimit(`${transcript}\nUsage limit reached.\nTry again in 30 minutes.`, now)!.resetAt).toBe(now + 30 * 60_000);
-  });
-
-  it('recognises a logged-out CLI', () => {
-    expect(detectNotLoggedIn('Not logged in · Please run /login')).toBe(true);
-    expect(detectNotLoggedIn('OAuth token has expired')).toBe(true);
-    expect(detectNotLoggedIn('wrote 3 files')).toBe(false);
+describe('What a failed CLI said', () => {
+  it('is taken from the end of its output, where the reason is', () => {
+    const work = Array.from({ length: 200 }, (_, i) => `step ${i}: wrote a rate limit handler`).join('\n');
+    const said = lastWords(`${work}\n\nUsage limit reached.\nTry again in 30 minutes.\n`);
+    expect(said.endsWith('Usage limit reached.\nTry again in 30 minutes.')).toBe(true);
+    expect(said.length).toBeLessThanOrEqual(600);
+    expect(lastWords(' \n')).toBe('');
   });
 });
-
 describe('MCP handshake', () => {
   const rpc = (token: string, body: unknown) => request(app).post('/mcp/board').set('Authorization', `Bearer ${token}`).send(body);
 
@@ -120,8 +76,7 @@ describe('OpenCode turns', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'smith-opencode-'));
     const binary = path.join(dir, 'opencode');
     fs.writeFileSync(binary, `#!${process.execPath}
-if (process.argv.includes('--version')) console.log('opencode v2.0.0');
-else console.log(JSON.stringify({ args: process.argv.slice(2), config: JSON.parse(process.env.OPENCODE_CONFIG_CONTENT) }));
+console.log(JSON.stringify({ args: process.argv.slice(2), config: JSON.parse(process.env.OPENCODE_CONFIG_CONTENT) }));
 `, { mode: 0o700 });
     const previous = config.agentBinaries.opencode;
     config.agentBinaries.opencode = binary;
@@ -184,11 +139,10 @@ process.stdin.on('data', d => input += d).on('end', () => {
     expect(offered.map(m => m.id)).toEqual(['opus', 'sonnet']);
   });
 
-  it('fall back to the aliases when the CLI cannot tell', async () => {
+  it('are not made up when the CLI cannot tell', async () => {
     const { asked, offered } = await listWith('process.exit(1);');
     expect(asked).toEqual([]);
-    expect(offered.map(m => m.id)).toEqual(['opus', 'sonnet', 'haiku', 'fable']);
-    expect(offered.filter(m => m.isDefault).map(m => m.id)).toEqual(['opus']);
+    expect(offered).toEqual([]);
   });
 });
 
@@ -299,7 +253,7 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false
       try {
         const result = await new CursorAdapter().runTurn({ cwd: dir, model: 'auto', prompt: 'x', mcp: { url: 'http://127.0.0.1:4100/mcp', token: 't' } });
         expect(result.ok).toBe(false);
-        expect(result.notLoggedIn).toBe(true);
+        expect(result.error).toContain('not logged in');
       } finally { delete process.env.FAKE_FAIL; }
     });
   });

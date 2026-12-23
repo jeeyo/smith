@@ -409,6 +409,7 @@ export class Board {
         tier: p.tier || existing?.tier || 2,
         status: existing?.status || 'active',
         removed: existing?.removed,
+        failures: existing?.failures,
         turns: existing?.turns || 0
       };
     }
@@ -423,7 +424,7 @@ export class Board {
   /** Whether a peer's CLI can run a turn now. The scheduler knows and sets it. */
   canRun: (peer: Peer) => boolean = () => true;
 
-  /** Peers on the team that can also run: not logged out, and not failing to start. */
+  /** Peers on the team that can also run: their CLI is installed and starts. */
   workingPeers(): Peer[] {
     return this.activePeers().filter(p => this.canRun(p));
   }
@@ -433,45 +434,43 @@ export class Board {
   }
 
   /**
-   * A harness and model that hit its usage limit leaves the team. Cards its peers held go
-   * back to ready; this is not a failure, so they do not bounce.
+   * Peers whose CLI does not work step away and are let back in later, waiting longer each time.
+   * The cause does not matter: a usage limit, a missing login or an outage. Their cards go back
+   * to ready; this says nothing about the cards, so they do not bounce.
    */
-  removeForUsageLimit(harness: HarnessId, model: string, reason: string, rejoinAt?: number): PeerId[] {
-    const removed: PeerId[] = [];
-    for (const peer of this.activePeers()) {
-      if (peer.harness !== harness || peer.model !== model) continue;
+  sendAway(peerIds: PeerId[], reason: string) {
+    const peers = this.activePeers().filter(p => peerIds.includes(p.id));
+    const news = peers.filter(p => !p.failures);
+    for (const peer of peers) {
+      peer.failures = (peer.failures || 0) + 1;
+      const wait = Math.min(LIMITS.firstRetryMs * 2 ** (peer.failures - 1), LIMITS.longestRetryMs);
       peer.status = 'removed';
-      peer.removed = { reason, at: this.now(), rejoinAt };
-      removed.push(peer.id);
-      this.putBack(peer.id, `@${peer.id} left the team (${reason})`);
+      peer.removed = { reason, at: this.now(), rejoinAt: this.now() + wait };
+      this.putBack(peer.id, `@${peer.id} stepped away (${reason})`);
     }
-    if (removed.length > 0) {
-      this.record('board', 'peers_removed', { reason, detail: removed.join(', ') });
-    }
-    return removed;
+    if (news.length > 0) this.record('board', 'peers_removed', { reason, detail: news.map(p => p.id).join(', ') });
+    else if (peers.length > 0) this.record('board', 'retry_failed', { reason, detail: peers.map(p => p.id).join(', ') });
   }
 
-  /** Removed peers whose reset time has passed, or that have no reset time and are due a re-check. */
-  peersDueToRejoin(recheckMs: number): Peer[] {
-    const now = this.now();
-    return Object.values(this.data.peers).filter(p => {
-      if (p.status !== 'removed' || !p.removed) return false;
-      return p.removed.rejoinAt !== undefined ? p.removed.rejoinAt <= now : now - p.removed.at >= recheckMs;
-    });
+  /** Lets peers that are away try again: those whose wait is over, or all of them. */
+  letBackIn(everyone = false) {
+    const due = Object.values(this.data.peers).filter(p => p.status === 'removed' && (everyone || (p.removed?.rejoinAt ?? 0) <= this.now()));
+    if (due.length === 0) return;
+    for (const peer of due) {
+      peer.status = 'active';
+      peer.removed = undefined;
+    }
+    this.record('board', 'retrying', { detail: due.map(p => p.id).join(', ') });
   }
 
-  rejoin(peerId: PeerId) {
-    const peer = this.peer(peerId);
-    if (peer.status === 'active') return;
+  /** The CLI of a peer has shown that it works. */
+  works(peerId: PeerId) {
+    const peer = this.data.peers[peerId];
+    if (!peer?.failures) return;
+    peer.failures = undefined;
     peer.status = 'active';
     peer.removed = undefined;
     this.record('board', 'peer_rejoined', { detail: peerId });
-  }
-
-  /** Pushes back the next rejoin check for a peer that is still limited. */
-  deferRejoin(peerId: PeerId, rejoinAt?: number) {
-    const peer = this.peer(peerId);
-    if (peer.removed) peer.removed = { ...peer.removed, at: this.now(), rejoinAt };
   }
 
   // ---- plan mode ------------------------------------------------------------------------
@@ -1357,7 +1356,7 @@ export class Board {
 
   // ---- scheduler housekeeping -----------------------------------------------------------
 
-  /** A turn ended in an error that was not a usage limit. */
+  /** A turn ended in an error after reaching the board, or went silent. */
   turnFailed(peerId: PeerId, message: string) {
     let changed = false;
     for (const card of this.cards()) {
@@ -1385,7 +1384,7 @@ export class Board {
     const stranded = new Set(this.strandedReviews());
     for (const card of this.cards()) {
       if (card.state !== 'ready' || beingTaken.has(card.id) || stranded.has(card)) continue;
-      const noTier = card.minTier !== undefined && !this.activePeers().some(p => p.tier >= card.minTier!);
+      const noTier = card.minTier !== undefined && !Object.values(this.data.peers).some(p => p.tier >= card.minTier!);
       const waited = card.readySince !== undefined && now - card.readySince >= LIMITS.readyWaitMs && idlePeers.length > 0;
       if (!noTier && !waited) continue;
       card.state = 'needs_user';

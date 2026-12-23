@@ -24,12 +24,9 @@ export interface TurnResult {
   ok: boolean;
   /** The CLI's final text, for the turn log. */
   text: string;
+  /** What the CLI said last, when it failed. */
   error?: string;
   timedOut?: boolean;
-  /** Set when the harness reported that the subscription's usage limit is reached. */
-  usageLimit?: { message: string; resetAt?: number };
-  /** Set when the harness is installed but not logged in. */
-  notLoggedIn?: boolean;
   /** Real token usage, when the CLI reports it. */
   usage?: TokenUsage;
   costUsd?: number;
