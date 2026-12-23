@@ -67,8 +67,10 @@ git(repo, 'add', '.');
 git(repo, 'commit', '-m', 'Initial commit');
 
 const { scheduler } = await import('../src/server/scheduler.ts');
-// Scripted workers: a turn simply stays "in progress", so nothing is ever run.
-scheduler.turnRunner = () => new Promise(() => {});
+// Scripted workers: a turn simply stays "in progress" until it is cancelled, so nothing is ever run.
+scheduler.turnRunner = (_peer, { signal }) => new Promise(resolve => {
+  signal?.addEventListener('abort', () => resolve({ ok: false, text: '', error: 'The turn was cancelled' }), { once: true });
+});
 // Hold the scheduler back while the sample boards are built; it starts with the server.
 const poke = scheduler.poke.bind(scheduler);
 scheduler.poke = () => {};

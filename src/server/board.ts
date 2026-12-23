@@ -1369,6 +1369,27 @@ export class Board {
     if (changed) this.record('board', 'turn_failed', { detail: `${peerId}: ${message.slice(0, 200)}` });
   }
 
+  /**
+   * The user cancelled a peer's turn. Its cards wait for the user: back on the board they would be
+   * taken up again at once, just as before. This says nothing about the cards, so they do not bounce.
+   */
+  turnCancelled(peerId: PeerId, turnId: string, cardIds: string[]) {
+    for (const cardId of cardIds) {
+      const card = this.card(cardId);
+      card.owner = undefined;
+      card.state = 'needs_user';
+      card.resumeState = 'ready';
+      card.updatedAt = this.now();
+      this.addNote(
+        card,
+        'board',
+        'question',
+        `You cancelled @${peerId}'s turn ${turnId} on this card.${card.branch ? " The work so far is kept on the card's branch." : ''} How should the team proceed?`
+      );
+      this.record('user', 'turn_cancelled', { cardId, detail: `@${peerId}, ${turnId}` });
+    }
+  }
+
   /** A peer kept a card through several turns that changed none of its files: it goes back. */
   stalled(peerId: PeerId, cardId: string, turns: number) {
     const card = this.card(cardId);

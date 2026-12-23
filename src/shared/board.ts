@@ -242,7 +242,7 @@ export interface TurnRecord {
   cardId?: string;
   startedAt: number;
   endedAt?: number;
-  outcome?: 'ok' | 'failed' | 'timeout';
+  outcome?: 'ok' | 'failed' | 'timeout' | 'cancelled';
   summary?: string;
   /** While it runs: the last thing its CLI reported, and when it last gave a sign of life. */
   activity?: TurnActivity;

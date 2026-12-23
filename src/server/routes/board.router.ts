@@ -83,6 +83,14 @@ boardRouter.post('/sessions/:id/board/resume', (req, res) => {
   res.json({ status: board.data.goal.status });
 });
 
+/** Ends one running turn. By turn and not by worker, so that a late click cannot end the worker's next one. */
+boardRouter.post('/sessions/:id/board/turns/:turnId/cancel', (req, res) => {
+  const session = getSession(req.params.id);
+  if (!session) return res.status(404).json({ error: 'Session not found' });
+  if (!scheduler.cancelTurn(session.id, req.params.turnId)) return res.status(404).json({ error: 'This turn is not running.' });
+  res.json({ status: 'cancelled' });
+});
+
 /** Lets finished work in whose review nobody can do now. In Thorough mode it waits until the user says so. */
 boardRouter.post('/sessions/:id/board/reviews/waive', (req, res) => {
   const session = getSession(req.params.id);

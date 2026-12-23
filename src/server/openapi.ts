@@ -397,6 +397,16 @@ export const openApiSpec = {
         ]
       }
     },
+    "/sessions/{id}/board/turns/{turnId}/cancel": {
+      "post": {
+        "summary": "Cancel a running turn. The card it was working on waits for the user's answer",
+        "responses": { "200": { "description": "OK" }, "404": { "description": "No such turn is running" } },
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "turnId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ]
+      }
+    },
     "/sessions/{id}/board/reviews/waive": {
       "post": {
         "summary": "Merge finished work without the review that nobody can do now",

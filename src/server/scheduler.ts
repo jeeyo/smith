@@ -67,12 +67,21 @@ interface RunningTurn {
   messages?: GoalChatMessage[];
   /** Set on a turn in plan mode: what there was to see when it began. */
   planning?: { round: number; revision: number };
+  /** With it the CLI reaches the board as this peer. */
+  token: string;
   toolCalls: number;
   /** When its activity was last announced. */
   announcedAt?: number;
   /** It has claimed a card, so the one suggested to it is free for others. */
   claimed?: boolean;
+  /** Ends the turn as if it had not been: its session is gone, its worker left, or Smith quits. */
   abort: AbortController;
+  /** Ends it because the user cancelled it. Unlike an aborted turn it is still recorded. */
+  cancel: AbortController;
+  /** The card the peer already held when a turn that answers the user began. */
+  heldBefore?: string;
+  /** Cards put to the user when the turn was cancelled. */
+  cancelledCards?: string[];
   /** How long the CLI has given no sign of life. */
   silentMs: number;
 }
@@ -190,6 +199,29 @@ export class Scheduler extends EventEmitter {
       this.history.add(turn.record);
       this.emit('turn:ended', turn.record);
     }
+  }
+
+  /**
+   * Ends one running turn at the user's request. The card it was about waits for the user, and the
+   * worker is free for other cards. False if the turn is not running, for example because it has just ended.
+   */
+  cancelTurn(sessionId: string, turnId: string): boolean {
+    const turn = Array.from(this.running.get(sessionId)?.values() || []).find(t => t.record.id === turnId);
+    if (!turn) return false;
+    if (turn.cancel.signal.aborted) return true;
+    const { peer, cardId } = turn.record;
+    const board = boardStore.get(sessionId);
+    // The CLI may take a moment to exit, and must not claim another card meanwhile.
+    revokeTurnToken(turn.token);
+    turn.cancel.abort();
+    // Cancelling an answer leaves the card the worker held before it alone.
+    const cards = board.cards().filter(c => c.owner === peer && c.state === 'claimed' && c.id !== turn.heldBefore);
+    // A worker still reading the card suggested to it would otherwise be woken for it again.
+    const suggested = cardId && !turn.claimed && cards.length === 0 ? board.data.cards[cardId] : undefined;
+    if (suggested?.state === 'ready') cards.push(suggested);
+    turn.cancelledCards = cards.map(c => c.id);
+    board.turnCancelled(peer, turnId, turn.cancelledCards);
+    return true;
   }
 
   /** Drops a deleted session, stopping its turns so they cannot write to its board again. */
@@ -470,14 +502,16 @@ export class Scheduler extends EventEmitter {
       cardKey: card && board.offerKey(card),
       messages: reason.kind === 'message' ? reason.messages : undefined,
       planning: reason.kind === 'planning' ? { round: reason.round, revision: reason.revision } : undefined,
+      heldBefore: reason.kind === 'message' ? cardId : undefined,
+      token: issueTurnToken({ sessionId: session.id, peerId: peer.id }),
       toolCalls: 0,
       abort: new AbortController(),
+      cancel: new AbortController(),
       silentMs: 0
     };
     this.running.get(session.id)!.set(peer.id, turn);
     this.emit('turn:started', record);
 
-    const token = issueTurnToken({ sessionId: session.id, peerId: peer.id });
     // Only a turn on a card the peer already holds can show whether the card moved.
     const watched = reason.kind === 'continue' || reason.kind === 'proposal' ? card : undefined;
 
@@ -490,19 +524,20 @@ export class Scheduler extends EventEmitter {
     }, step);
     watch.unref?.();
 
+    const stop = AbortSignal.any([turn.abort.signal, turn.cancel.signal]);
     const run = async (): Promise<TurnResult> => {
-      // The session may be deleted, or Smith quit, while a turn is being prepared.
-      turn.abort.signal.throwIfAborted();
+      // The turn may be cancelled, its session deleted, or Smith quit, while a turn is being prepared.
+      stop.throwIfAborted();
       const { cwd, scratch } = await this.turnDirectory(session, peer, reason, card);
-      turn.abort.signal.throwIfAborted();
+      stop.throwIfAborted();
       turnChanges.begin(session.id, peer.id);
       if (card?.owner === peer.id && cwd === card.worktreePath) await turnChanges.track(session.id, peer.id, card);
       const request: TurnRequest = {
         prompt: reason.kind === 'planning' ? buildPlanningPrompt(session, board, peer) : buildTurnPrompt(session, board, peer, reason, cardId, scratch),
         cwd,
         model: peer.model,
-        mcp: { url: this.mcpUrl, token },
-        signal: AbortSignal.any([turn.abort.signal, silence.signal]),
+        mcp: { url: this.mcpUrl, token: turn.token },
+        signal: AbortSignal.any([stop, silence.signal]),
         onActivity: activity => this.noteActivity(turn, activity),
         off: session.customizations.off?.[peer.harness],
         // Skills and servers added in Smith are resolved per worker: targets and ${WORKDIR} differ.
@@ -524,21 +559,26 @@ export class Scheduler extends EventEmitter {
           ? { ...ended, timedOut: true, error: `The CLI gave no sign of life for ${Math.round(this.silenceLimitMs / 60_000)} minutes, so its turn was ended.` }
           : ended;
         const after = watched && before !== undefined ? await progressMark(board.data.cards[watched.id]).catch(() => undefined) : undefined;
-        const holds = (id: string) => !turn.abort.signal.aborted && board.data.cards[id]?.owner === peer.id && board.data.cards[id].state === 'claimed';
+        const holds = (id: string) => {
+          const now = board.data.cards[id];
+          if (!now || turn.abort.signal.aborted) return false;
+          // Nobody else works on a cancelled card until the user has answered.
+          return (now.owner === peer.id && now.state === 'claimed') || (now.state === 'needs_user' && !!turn.cancelledCards?.includes(id));
+        };
         const changes = await turnChanges.end(session.id, peer.id, holds);
         if (changes.length > 0) turn.record.changes = changes;
         this.finishTurn(session, board, peer, turn, result);
         if (watched && before !== undefined && !turn.abort.signal.aborted) this.trackProgress(session, board, peer, watched.id, before === after);
       })
       .finally(() => {
-        revokeTurnToken(token);
+        revokeTurnToken(turn.token);
         this.poke(session.id);
       });
   }
 
   private noteActivity(turn: RunningTurn, { text, problem }: { text?: string; problem?: boolean }) {
     const { record } = turn;
-    if (turn.abort.signal.aborted || record.endedAt) return;
+    if (turn.abort.signal.aborted || turn.cancel.signal.aborted || record.endedAt) return;
     // Trying in vain to reach the model is output, but no progress.
     if (!problem) turn.silentMs = 0;
     const before = record.activity;
@@ -612,19 +652,35 @@ export class Scheduler extends EventEmitter {
     board.spoke(peer.id, seen.round, seen.revision, !result.ok);
   }
 
+  /** Closes a turn the user cancelled. It counts against neither the worker nor the card. */
+  private finishCancelled(session: Session, board: Board, peer: Peer, turn: RunningTurn) {
+    const { record } = turn;
+    record.outcome = 'cancelled';
+    record.summary = 'Cancelled by you.';
+    // Settles the messages, or the worker would be woken to answer them again.
+    if (turn.messages) this.reply(session.id, peer.id, turn.messages, `You cancelled @${peer.id}'s answer.`, false);
+    if (turn.planning) {
+      sessionChat.post(session.id, { sender: 'board', kind: 'info', peer: peer.id, content: `You cancelled @${peer.id}'s turn. It speaks again after your next message.` });
+      board.spoke(peer.id, turn.planning.round, turn.planning.revision, true);
+    }
+    this.history.add(record);
+    this.emit('turn:ended', record);
+  }
+
   private finishTurn(session: Session, board: Board, peer: Peer, turn: RunningTurn, result: TurnResult) {
     if (turn.abort.signal.aborted) return;
     this.running.get(session.id)?.delete(peer.id);
     const record = turn.record;
     record.endedAt = Date.now();
     delete record.activity;
+    if (result.usage) {
+      costEngine.recordTurn(session.id, peer.id, peer.model, result.usage, result.costUsd, record.cardId);
+    }
+    if (turn.cancel.signal.aborted) return this.finishCancelled(session, board, peer, turn);
     record.summary = (result.ok ? result.text : result.error || result.text || '').slice(0, 500);
     record.outcome = result.timedOut ? 'timeout' : result.ok ? 'ok' : 'failed';
 
     if (result.ok) board.works(peer.id);
-    if (result.usage) {
-      costEngine.recordTurn(session.id, peer.id, peer.model, result.usage, result.costUsd, record.cardId);
-    }
 
     const silentKey = `${session.id}:${peer.id}`;
 

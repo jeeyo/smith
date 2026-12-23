@@ -54,7 +54,7 @@ stateDiagram-v2
     in_review --> done: passed and merged
     in_review --> ready: rejected
     ready --> needs_user: nobody can take it
-    claimed --> needs_user: question, or bounce limit
+    claimed --> needs_user: question, bounce limit, or turn cancelled
     needs_user --> ready: user answers
     ready --> cancelled: cancel
     blocked --> cancelled: cancel
@@ -115,6 +115,8 @@ Peers idle at the same time are pointed at different cards, but may claim anothe
 **A turn's prompt** holds the goal, the path of the spec, the reason for waking, one line per card, the full thread of the card in hand, and the rules. It grows with the number of cards, not with the discussion. A turn remembers nothing of earlier ones, so whatever matters must be written on a card: the board is the team's memory.
 
 Two turns in a row without a board tool call count as a failure.
+
+**The user can cancel a turn.** Its card goes to the user, not back to the board, where an idle peer would take it up again at once in the same way. It keeps its branch and does not bounce, and the answer reaches the next holder on the thread. A turn that was only shown a card puts that card to the user too. Cancelling an answer to the user leaves the peer's card with it. The peer stays on the team.
 
 ### 7.1 A CLI that fails
 

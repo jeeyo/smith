@@ -33,6 +33,7 @@ interface BoardViewProps {
   onPause: () => void;
   onResume: () => void;
   onWaiveReviews?: () => void;
+  onCancelTurn?: (turnId: string) => Promise<void>;
   onSetMinTier: (cardId: string, tier: Tier | null) => Promise<void>;
   /** Shows what a turn changed. */
   onViewTurn?: (turnId: string) => void;
@@ -84,6 +85,7 @@ const ACTION_TEXT: Record<string, string> = {
   answered: 'answered',
   merge_conflict: 'hit a merge conflict on',
   turn_failed: 'recorded a failed turn',
+  turn_cancelled: 'cancelled a turn on',
   leases_expired: 'took back expired leases',
   escalated: 'sent to you',
   verify_created: 'asked for verification',
@@ -363,7 +365,7 @@ const PeerChip: React.FC<{ peer: Peer; turn?: TurnRecord }> = ({ peer, turn }) =
   );
 };
 
-export const BoardView: React.FC<BoardViewProps> = ({ board, log, runningTurns, recentTurns, onAnswer, onSetReviewMode, onPause, onResume, onWaiveReviews, onSetMinTier, onViewTurn }) => {
+export const BoardView: React.FC<BoardViewProps> = ({ board, log, runningTurns, recentTurns, onAnswer, onSetReviewMode, onPause, onResume, onWaiveReviews, onCancelTurn, onSetMinTier, onViewTurn }) => {
   const [tab, setTab] = useState<'board' | 'changes' | 'turns'>('board');
   const [openCardId, setOpenCardId] = useState<string | null>(null);
 
@@ -559,7 +561,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ board, log, runningTurns, 
                   {turn.endedAt ? `${Math.round((turn.endedAt - turn.startedAt) / 1000)}s · ${turn.outcome?.replace('_', ' ')}` : `running · ${timeAgo(turn.startedAt)}`}
                 </span>
               </div>
-              {!turn.endedAt && <div className="mt-1.5"><TurnStatus turn={turn} /></div>}
+              {!turn.endedAt && <div className="mt-1.5"><TurnStatus turn={turn} onCancel={onCancelTurn} /></div>}
               {turn.summary && <div className="mt-1.5"><MarkdownContent content={turn.summary} /></div>}
               {onViewTurn && !!turn.changes?.length && (
                 <button onClick={() => onViewTurn(turn.id)} className="mt-1.5 px-2 py-1 rounded-lg bg-jade-50 hover:bg-jade-100 text-jade-700 text-[11px]">View changes</button>

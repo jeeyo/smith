@@ -677,6 +677,7 @@ export const App: React.FC = () => {
               onPause={() => boardAction('/pause', 'POST')}
               onResume={() => boardAction('/resume', 'POST')}
               onWaiveReviews={() => boardAction('/reviews/waive', 'POST')}
+              onCancelTurn={turnId => boardAction(`/turns/${turnId}/cancel`, 'POST')}
               onSetMinTier={handleSetMinTier}
               onMergeWorktree={handleMergeWorktree}
               onDiscardWorktree={handleDiscardWorktree}

@@ -647,6 +647,104 @@ describe('Limits on a turn', () => {
     expect(board.cards()[0].bounces).toBe(0);
   });
 
+  describe('that the user cancels', () => {
+    const cancel = (sessionId: string, turnId: string) => request(app).post(`/api/v1/sessions/${sessionId}/board/turns/${turnId}/cancel`);
+
+    it('puts its card to the user, keeps the work, and carries on once answered', async () => {
+      const session = await createSession(makeRepo(oneTask), [{ agentId: 'claude', model: 'opus' }], { reviewMode: 'fast' });
+      const board = boardStore.get(session.id);
+      const card = () => board.cards()[0];
+      let turns = 0;
+      let prompt = '';
+      let written = false;
+      let late: any;
+      runWith(async (peer, req, t) => {
+        turns++;
+        if (turns > 1) {
+          prompt ||= req.prompt;
+          return diligent(peer, req, t);
+        }
+        const claimed = await t('card_claim', { cardId: card().id });
+        fs.writeFileSync(path.join(claimed.workIn, 'a.txt'), 'half done\n');
+        written = true;
+        const ended = await untilAborted(req);
+        // What a CLI that is slow to exit would still try.
+        late = await request(app).post('/mcp/board').set('Authorization', `Bearer ${req.mcp.token}`).send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'card_claim', arguments: { cardId: card().id } } });
+        return ended;
+      });
+      await request(app).post(`/api/v1/sessions/${session.id}/goal`).send({ goal: 'docs/spec.md' });
+      await until(() => written, 'work begun');
+      const [turn] = scheduler.runningTurns(session.id);
+      expect((await cancel(session.id, turn.id)).status).toBe(200);
+      await until(() => scheduler.recentTurns(session.id).length === 1, 'turn ended');
+
+      expect(late.status).toBe(401);
+      expect(scheduler.recentTurns(session.id)[0]).toMatchObject({ id: turn.id, outcome: 'cancelled', changes: [{ cardId: card().id }] });
+      expect(card()).toMatchObject({ state: 'needs_user', bounces: 0, failedBy: [] });
+      expect(card().owner).toBeUndefined();
+      expect(fs.readFileSync(path.join(card().worktreePath!, 'a.txt'), 'utf-8')).toBe('half done\n');
+      expect(sessionChat.history(session.id).filter(m => m.kind === 'question')).toHaveLength(1);
+      // A click that comes too late ends nothing.
+      expect((await cancel(session.id, turn.id)).status).toBe(404);
+      await until(() => !!board.data.goal.waitingReason, 'the goal to wait for the user');
+      expect(turns).toBe(1);
+
+      await request(app).post(`/api/v1/sessions/${session.id}/board/cards/${card().id}/answer`).send({ answer: 'Write it in capitals' });
+      await until(() => board.data.goal.status === 'completed', 'goal completed');
+      expect(prompt).toContain('Write it in capitals');
+    });
+
+    it('does not offer a card again that the worker was still reading, and leaves the others at work', async () => {
+      const tasks = ['a', 'b'].map(f => ({ title: f, description: f, acceptance: [f], fileScope: [`${f}.txt`] }));
+      const session = await createSession(makeRepo({ tasks }), TWO_CLAUDES, { reviewMode: 'fast' });
+      const board = boardStore.get(session.id);
+      const signals: Record<string, AbortSignal> = {};
+      runWith(async (peer, req) => {
+        signals[peer.id] = req.signal!;
+        return untilAborted(req);
+      });
+      await request(app).post(`/api/v1/sessions/${session.id}/goal`).send({ goal: 'docs/spec.md' });
+      await until(() => Object.keys(signals).length === 2, 'both at work');
+      const [turn, other] = scheduler.runningTurns(session.id);
+      await cancel(session.id, turn.id);
+      await until(() => scheduler.recentTurns(session.id).length === 1, 'turn ended');
+      expect(board.card(turn.cardId!).state).toBe('needs_user');
+      expect(board.card(other.cardId!).state).toBe('ready');
+      expect(signals[other.peer].aborted).toBe(false);
+      expect(board.data.peers[turn.peer].status).toBe('active');
+    });
+
+    it('settles a message to a worker without touching the card it holds', async () => {
+      const session = await createSession(makeRepo(oneTask), [{ agentId: 'claude', model: 'opus' }], { reviewMode: 'fast' });
+      const board = boardStore.get(session.id);
+      let answers = 0;
+      let endFirst = () => {};
+      runWith(async (_peer, req, t) => {
+        if (req.prompt.includes('## Answer the user now')) {
+          answers++;
+          return untilAborted(req);
+        }
+        if (board.cards()[0].state === 'ready') {
+          await t('card_claim', { cardId: board.cards()[0].id });
+          await new Promise<void>(done => { endFirst = done; });
+          return;
+        }
+        return untilAborted(req);
+      });
+      await request(app).post(`/api/v1/sessions/${session.id}/goal`).send({ goal: 'docs/spec.md' });
+      await until(() => board.cards()[0].state === 'claimed' && !!board.cards()[0].worktreePath, 'card claimed');
+      await request(app).post(`/api/v1/sessions/${session.id}/goal`).send({ goal: '@claude-1 how is it going?' });
+      await new Promise(r => setTimeout(r, 50));
+      endFirst();
+      await until(() => answers === 1, 'answering');
+      await cancel(session.id, scheduler.runningTurns(session.id)[0].id);
+      await until(() => scheduler.runningTurns(session.id)[0]?.reason === 'continue', 'back on its card');
+      expect(board.cards()[0]).toMatchObject({ state: 'claimed', owner: 'claude-1' });
+      expect(sessionChat.unanswered(session.id, 'claude-1')).toEqual([]);
+      expect(answers).toBe(1);
+    });
+  });
+
   it('refuses a text that is too long instead of cutting it', async () => {
     const session = await createSession(makeRepo(oneTask), [{ agentId: 'claude', model: 'opus' }], { reviewMode: 'fast' });
     const board = boardStore.get(session.id);

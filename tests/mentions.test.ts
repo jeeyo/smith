@@ -11,7 +11,16 @@ describe('Tags in a chat message', () => {
     ["is @claude-1's card done.", ['claude-1']],
     ['ask @claude-1.', ['claude-1']],
     ['mail me@claude-1', []],
-    ['@claude hi', []]
+    ['@claude hi', []],
+    // Written to the workers it opens with; the others are only spoken about.
+    ["@claude-1 check what's @opencode-1 just proposed", ['claude-1']],
+    ['@claude-1: @opencode-1 is wrong', ['claude-1']],
+    ['@claude-1 @opencode-1 compare with @claude-10', ['claude-1', 'opencode-1']],
+    ['@claude-1, @opencode-1 and @claude-10: status?', ['claude-1', 'opencode-1', 'claude-10']],
+    ['@claude-1 do a\n@opencode-1 do b, not like @claude-10', ['claude-1', 'opencode-1']],
+    ["hey @claude-1, is @opencode-1's plan valid?", ['claude-1', 'opencode-1']],
+    ['@cluade-1 check what @opencode-1 proposed', []],
+    ['@types/node is old, @claude-1', ['claude-1']]
   ])('%s', (text, expected) => expect(taggedPeers(text, team)).toEqual(expected));
 
   it.each([

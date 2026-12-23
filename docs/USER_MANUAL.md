@@ -96,6 +96,8 @@ A finished card is merged into the session branch. A merge that conflicts become
 
 The chat shows what each running worker is doing. The line turns yellow when the model does not answer or there has been no sign of life for two minutes; a local model with much to read may need that long.
 
+**Cancel** beside a worker, there or under **Turns**, ends what it is doing now. Its card moves to **Needs you** with the work so far kept, and is taken up again when you say how to go on. The worker stays on the team and may take another card; to stop everyone from starting anything new, pause the goal.
+
 ## 6. Review modes
 
 | Mode | Cards reviewed by another worker |
@@ -112,9 +114,9 @@ In every mode a worker runs the verify commands at the end. The goal is complete
 
 ![A card waiting for the user, with its thread and an answer box](images/card-question.png)
 
-A card moves to **Needs you** when a worker has a question, when it has come back three times, or when nobody can or will take it. Answer on the card, or in the chat. If several cards wait, start with the card's id: `c4: use JSON`.
+A card moves to **Needs you** when a worker has a question, when it has come back three times, when nobody can or will take it, or when you cancelled the work on it. Answer on the card, or in the chat. If several cards wait, start with the card's id: `c4: use JSON`.
 
-Other messages during a running goal become new cards. To talk to one worker instead, tag it: `@claude-1 why did you split c4?`. This works at any time; a busy worker answers when its turn ends.
+Other messages during a running goal become new cards. To talk to one worker instead, tag it: `@claude-1 why did you split c4?`. This works at any time; a busy worker answers when its turn ends. If a message opens with tags, only those workers answer, and any it tags later are just mentioned: `@claude-1 is what @codex-1 proposed valid?` goes to `claude-1`. To write to several, tag them all at the start, or each at the start of a line.
 
 A goal **pauses** when it cannot go on, for example after 40 changes to the plan. Making the first plan does not count. The board says why. Press **Resume** or type `resume`.
 

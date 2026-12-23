@@ -25,7 +25,8 @@ export function describeTurn(turn: TurnRecord, now: number): { purpose: string; 
 }
 
 /** What a running turn is doing now, and whether it seems stuck. */
-export const TurnStatus: React.FC<{ turn: TurnRecord }> = ({ turn }) => {
+export const TurnStatus: React.FC<{ turn: TurnRecord; onCancel?: (turnId: string) => Promise<void> }> = ({ turn, onCancel }) => {
+  const [cancelling, setCancelling] = useState(false);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -36,10 +37,25 @@ export const TurnStatus: React.FC<{ turn: TurnRecord }> = ({ turn }) => {
   return (
     <div className="flex items-start gap-1.5 text-[11.5px] text-ink-500 min-w-0">
       {worrying ? <AlertTriangle className="w-3 h-3 mt-0.5 flex-shrink-0 text-butter-700" /> : <Loader2 className="w-3 h-3 mt-0.5 flex-shrink-0 animate-spin" />}
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <div>@{turn.peer} is {purpose}</div>
         <div className={`break-words ${worrying ? 'text-butter-700' : 'text-ink-400'}`}>{detail}</div>
       </div>
+      {onCancel && (
+        <button
+          onClick={() => {
+            setCancelling(true);
+            // The turn leaves the list once it has ended; if it could not be cancelled, the button is back.
+            void onCancel(turn.id).finally(() => setCancelling(false));
+          }}
+          disabled={cancelling}
+          aria-label={`Cancel what @${turn.peer} is doing`}
+          title={turn.cardId ? 'Cancel this turn. The work so far is kept, and the card waits for your answer.' : 'Cancel this turn'}
+          className="flex-shrink-0 px-2 py-0.5 rounded text-ink-500 hover:text-ink-800 hover:bg-ink-100 disabled:opacity-50"
+        >
+          Cancel
+        </button>
+      )}
     </div>
   );
 };

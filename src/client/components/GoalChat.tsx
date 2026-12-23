@@ -25,6 +25,7 @@ interface GoalChatProps {
   onPause: () => void;
   onResume: () => void;
   onWaiveReviews?: () => void;
+  onCancelTurn?: (turnId: string) => Promise<void>;
   onSetMinTier: (cardId: string, tier: Tier | null) => Promise<void>;
   onMergeWorktree: (sessionId: string) => Promise<any>;
   onDiscardWorktree: (sessionId: string) => Promise<any>;
@@ -166,6 +167,7 @@ export const GoalChat: React.FC<GoalChatProps> = ({
   onPause,
   onResume,
   onWaiveReviews,
+  onCancelTurn,
   onSetMinTier,
   onMergeWorktree,
   onDiscardWorktree,
@@ -380,7 +382,7 @@ export const GoalChat: React.FC<GoalChatProps> = ({
             </div>
           )
         )}
-        {runningTurns.map(turn => <TurnStatus key={turn.id} turn={turn} />)}
+        {runningTurns.map(turn => <TurnStatus key={turn.id} turn={turn} onCancel={onCancelTurn} />)}
         <div ref={endRef} />
       </div>
 
@@ -501,6 +503,7 @@ export const GoalChat: React.FC<GoalChatProps> = ({
       onPause={onPause}
       onResume={onResume}
       onWaiveReviews={onWaiveReviews}
+      onCancelTurn={onCancelTurn}
       onSetMinTier={onSetMinTier}
       onViewTurn={onFilesView && (turnId => onFilesView({ tab: 'turn', turnId }))}
     />
