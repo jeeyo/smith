@@ -56,7 +56,7 @@ export class CodexAdapter implements AgentAdapter {
     ];
     const res = await runCli(this.getBinaryPath(), args, {
       cwd: request.cwd,
-      timeoutMs: request.timeoutMs,
+      timeoutMs: 0,
       env,
       signal: request.signal,
       // Codex tells its progress as text on stderr, and only the answer goes to stdout.
@@ -113,10 +113,9 @@ export function offOverrides(request: Pick<TurnRequest, 'off' | 'extraMcpServers
   return out;
 }
 
-export function plainResult(name: string, res: { stdout: string; stderr: string; code: number; timedOut: boolean; spawnError?: string }): TurnResult {
+export function plainResult(name: string, res: { stdout: string; stderr: string; code: number; spawnError?: string }): TurnResult {
   const text = res.stdout.trim();
   if (res.code === 0) return { ok: true, text };
-  if (res.timedOut) return { ok: false, text, timedOut: true, error: `${name} turn timed out` };
   const combined = `${res.stdout}\n${res.stderr}`;
   const usageLimit = detectUsageLimit(combined);
   return {

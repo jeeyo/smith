@@ -9,40 +9,22 @@ describe('CostEngine (USD Cost Accounting)', () => {
     costEngine = new CostEngine();
   });
 
-  it('calculates correct cost in USD for Claude 3.7 Sonnet', () => {
-    const usage: TokenUsage = {
-      inputTokens: 10_000,
-      outputTokens: 2_000,
-      cachedTokens: 1_000,
-      reasoningTokens: 500,
-      totalTokens: 12_000
-    };
+  const usage: TokenUsage = { inputTokens: 10_000, outputTokens: 2_000, cachedTokens: 1_000, reasoningTokens: 0, totalTokens: 13_000 };
 
-    // Claude 3.7: $3/1M input, $15/1M output, $0.30/1M cached
-    // Input: (10,000 / 1e6) * 3 = $0.03
-    // Output: (2,000 / 1e6) * 15 = $0.03
-    // Cached: (1,000 / 1e6) * 0.30 = $0.0003
-    // Total = 0.0603 -> formatted $0.06
-    const breakdown = costEngine.recordTurn('test-session', 'claude', 'claude-3-7-sonnet', usage);
-
-    expect(breakdown.currency).toBe('USD');
-    expect(breakdown.totalCostUsd).toBeCloseTo(0.0603, 3);
-    expect(breakdown.formattedTotal).toBe('$0.06');
+  it('takes the cost the CLI reports, whatever the model', () => {
+    const cost = costEngine.recordTurn('s', 'claude-1', 'a-model-released-tomorrow', usage, 0.0603);
+    expect(cost).toEqual({ currency: 'USD', totalCostUsd: 0.0603, formattedTotal: '$0.06' });
   });
 
-  it('calculates free cost for local Ollama models', () => {
-    const usage: TokenUsage = {
-      inputTokens: 50_000,
-      outputTokens: 10_000,
-      cachedTokens: 0,
-      reasoningTokens: 0,
-      totalTokens: 60_000
-    };
+  it('counts tokens but no cost when the CLI reports none', () => {
+    costEngine.recordTurn('s', 'claude-1', 'm', usage);
+    expect(costEngine.getSessionCost('s')).toMatchObject({ totalTokens: 13_000, totalCostUsd: 0, formattedTotal: '$0.00' });
+  });
 
-    const breakdown = costEngine.recordTurn('test-session', 'opencode', 'ollama', usage);
-
-    expect(breakdown.totalCostUsd).toBe(0);
-    expect(breakdown.formattedTotal).toBe('$0.00');
+  it('adds up the turns of a worker, also after its model changed', () => {
+    costEngine.recordTurn('s', 'claude-1', 'opus', usage, 0.5);
+    costEngine.recordTurn('s', 'claude-1', 'haiku', usage, 0.004);
+    expect(costEngine.getSessionCost('s').byAgent['claude-1']).toMatchObject({ costUsd: 0.504, turnCount: 2 });
   });
 
   it('accumulates multiple turns across agents into session summary', () => {
@@ -52,7 +34,7 @@ describe('CostEngine (USD Cost Accounting)', () => {
       cachedTokens: 0,
       reasoningTokens: 0,
       totalTokens: 6_000
-    }, 'task-1');
+    }, 0.03, 'task-1');
 
     costEngine.recordTurn('sess-1', 'codex', 'o3-mini', {
       inputTokens: 10_000,
@@ -60,13 +42,13 @@ describe('CostEngine (USD Cost Accounting)', () => {
       cachedTokens: 0,
       reasoningTokens: 0,
       totalTokens: 12_000
-    }, 'task-2');
+    }, 0.02, 'task-2');
 
     const summary = costEngine.getSessionCost('sess-1');
 
     expect(summary.sessionId).toBe('sess-1');
     expect(summary.currency).toBe('USD');
-    expect(summary.totalCostUsd).toBeGreaterThan(0);
+    expect(summary.totalCostUsd).toBe(0.05);
     expect(summary.totalTokens).toBe(18_000);
     expect(summary.byAgent['claude']).toBeDefined();
     expect(summary.byAgent['codex']).toBeDefined();

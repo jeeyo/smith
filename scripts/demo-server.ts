@@ -120,8 +120,8 @@ startGoal(done, 'docs/designs/greeting.md');
   const verify = board.ensureVerifyCard()!;
   await call('claude-2', 'card_claim', { cardId: verify.id });
   await call('claude-2', 'card_submit', { cardId: verify.id, summary: '`npm test` exited 0. /hello serves the page as the spec asks.', passed: true });
-  costEngine.recordTurn(done.id, 'claude-1', 'claude-sonnet-5-5', usage(9_000, 1_400), page.id);
-  costEngine.recordTurn(done.id, 'claude-2', 'claude-haiku-5-5', usage(6_000, 500), verify.id);
+  costEngine.recordTurn(done.id, 'claude-1', 'claude-sonnet-5-5', usage(9_000, 1_400), 0.06, page.id);
+  costEngine.recordTurn(done.id, 'claude-2', 'claude-haiku-5-5', usage(6_000, 500), 0.01, verify.id);
   const diffSummary = await worktreeManager.getDiffSummary(done.worktree.path, done.worktree.branch, 'main');
   sessionChat.post(done.id, {
     sender: 'board',
@@ -171,8 +171,8 @@ startGoal(busy, 'docs/designs/auth.md');
   );
   board.askUser('claude-1', lifetime.id, 'The spec does not say how long refresh tokens stay valid. **7 days** or **30 days**?');
 
-  costEngine.recordTurn(busy.id, 'claude-1', 'claude-opus-5-5', usage(18_000, 3_100), types.id);
-  costEngine.recordTurn(busy.id, 'claude-2', 'claude-sonnet-5-5', usage(12_000, 1_900), sign.id);
+  costEngine.recordTurn(busy.id, 'claude-1', 'claude-opus-5-5', usage(18_000, 3_100), 0.58, types.id);
+  costEngine.recordTurn(busy.id, 'claude-2', 'claude-sonnet-5-5', usage(12_000, 1_900), 0.08, sign.id);
 
   sessionChat.post(busy.id, {
     sender: 'board',

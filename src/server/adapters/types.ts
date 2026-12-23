@@ -10,14 +10,13 @@ export interface TurnRequest {
   model: string;
   /** The board's MCP endpoint and this turn's bearer token. */
   mcp: { url: string; token: string };
-  timeoutMs: number;
   /** Extra MCP servers the session enabled, started by the CLI for this turn. */
   extraMcpServers?: ResolvedServer[];
   /** Servers and skills of the CLI's own configuration that this session goes without. */
   off?: { mcpServers: string[]; skills: string[] };
   /** Called whenever the CLI gives a sign of life; `text` says what the agent does, when that is new. */
   onActivity?: (activity: { text?: string; problem?: boolean }) => void;
-  /** Aborting stops the CLI and everything it started. */
+  /** Aborting stops the CLI and everything it started. The scheduler does so when a turn goes silent. */
   signal?: AbortSignal;
 }
 

@@ -23,7 +23,7 @@ async function run(harness: HarnessId, stdout: Array<object | string>, { stderr 
   const lines = stdout.map(l => (typeof l === 'string' ? l : JSON.stringify(l))).join('\n');
   fs.writeFileSync(bin, `#!${process.execPath}\nif (process.argv.includes('--version')) { console.log('2.5.1'); process.exit(0); }\nprocess.stderr.write(${JSON.stringify(stderr)});\nprocess.stdout.write(${JSON.stringify(lines)});\nprocess.exitCode = ${code};\n`, { mode: 0o755 });
   config.agentBinaries = { ...config.agentBinaries, [harness]: bin };
-  return getAgentAdapter(harness).runTurn({ prompt: 'go', cwd: dir, model: 'm', mcp: { url: 'http://127.0.0.1:1', token: 't' }, timeoutMs: 10_000, onActivity: a => seen.push(a) });
+  return getAgentAdapter(harness).runTurn({ prompt: 'go', cwd: dir, model: 'm', mcp: { url: 'http://127.0.0.1:1', token: 't' }, onActivity: a => seen.push(a) });
 }
 const texts = () => seen.map(a => a.text).filter(Boolean);
 const text = (t: string) => ({ type: 'text', part: { type: 'text', text: t } });

@@ -9,8 +9,6 @@ export interface AppConfig {
   host: string;
   gitPath: string;
   defaultRepoPath?: string;
-  currency?: string;
-  budgetAlertThreshold?: number;
   agentBinaries: Record<string, string>;
   detectedBinaries: Record<string, string>;
   storageDir: string;
@@ -83,8 +81,6 @@ export const config: AppConfig = {
   host: process.env.HOST || '127.0.0.1',
   gitPath: process.env.GIT_PATH || persistedConfig.app?.gitPath || detected.git || 'git',
   defaultRepoPath: persistedConfig.app?.defaultRepoPath || '',
-  currency: persistedConfig.app?.currency || 'USD',
-  budgetAlertThreshold: persistedConfig.app?.budgetAlertThreshold ?? 20,
   agentBinaries: {
     claude: detected.claude || 'claude',
     codex: detected.codex || 'codex',
@@ -103,8 +99,6 @@ export const config: AppConfig = {
       if (updated.app.gitPath) config.gitPath = updated.app.gitPath;
       if (updated.app.defaultRepoPath !== undefined) config.defaultRepoPath = updated.app.defaultRepoPath;
       if (updated.app.port) config.port = updated.app.port;
-      if (updated.app.currency) config.currency = updated.app.currency;
-      if (updated.app.budgetAlertThreshold !== undefined) config.budgetAlertThreshold = updated.app.budgetAlertThreshold;
     }
 
     try {
@@ -123,9 +117,7 @@ export function publicConfig(): AppLevelConfig {
       gitPath: config.gitPath,
       defaultRepoPath: config.defaultRepoPath || '',
       port: config.port,
-      theme: 'dark',
-      currency: config.currency || 'USD',
-      budgetAlertThreshold: config.budgetAlertThreshold ?? 20
+      theme: 'dark'
     },
     detectedBinaries: config.detectedBinaries
   };

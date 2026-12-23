@@ -6,8 +6,6 @@ import { describe, it, expect, afterAll } from 'vitest';
 import request from 'supertest';
 import { app, server, isAllowedOrigin } from '../src/server/index.ts';
 import { worktreeManager, assertSafeRef } from '../src/server/worktree-manager.ts';
-import { getPricingForModel, calculateCost, DEFAULT_MODEL_PRICING } from '../src/shared/pricing.ts';
-import { CostEngine } from '../src/server/cost-engine.ts';
 import { ptyManager } from '../src/server/pty-manager.ts';
 import { runCli } from '../src/server/process-utils.ts';
 import { config } from '../src/server/config.ts';
@@ -311,26 +309,5 @@ describe('Worktree file endpoint', () => {
     }
     expect(fs.existsSync(missing)).toBe(false);
     expect(fs.readFileSync(path.join(plain, '.gitignore'), 'utf-8')).toBe('keep-my-rules\n');
-  });
-});
-
-describe('Pricing', () => {
-  it('prefers the most specific model key', () => {
-    expect(getPricingForModel('gpt-4o-mini')).toEqual(DEFAULT_MODEL_PRICING['gpt-4o-mini']);
-    expect(getPricingForModel('gemini-2.5-pro')).toEqual(DEFAULT_MODEL_PRICING['gemini-2.5-pro']);
-    expect(getPricingForModel('gemini-2.5-flash')).toEqual(DEFAULT_MODEL_PRICING['gemini-2.5-flash']);
-    expect(getPricingForModel('openai/gpt-4o-mini-2024')).toEqual(DEFAULT_MODEL_PRICING['gpt-4o-mini']);
-  });
-
-  it('applies pricing overrides and keeps earlier turns at the price they were billed', () => {
-    const engine = new CostEngine();
-    const usage = { inputTokens: 1_000_000, outputTokens: 0, cachedTokens: 0, reasoningTokens: 0, totalTokens: 1_000_000 };
-
-    engine.setPricingOverride('my-model', { inputPerMillion: 7, outputPerMillion: 0 });
-    expect(engine.recordTurn('s', 'claude', 'my-model', usage).totalCostUsd).toBe(7);
-
-    const cheap = calculateCost('gpt-4o-mini', usage).totalCostUsd;
-    engine.recordTurn('s', 'claude', 'gpt-4o-mini', usage);
-    expect(engine.getSessionCost('s').totalCostUsd).toBeCloseTo(7 + cheap, 4);
   });
 });

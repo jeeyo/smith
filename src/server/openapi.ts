@@ -63,24 +63,6 @@ export const openApiSpec = {
         }
       }
     },
-    "/system/pricing": {
-      "get": {
-        "summary": "Per-model pricing used for cost estimates",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        }
-      },
-      "put": {
-        "summary": "Override pricing for a model",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        }
-      }
-    },
     "/system/config": {
       "get": {
         "summary": "App configuration",
@@ -357,7 +339,7 @@ export const openApiSpec = {
     },
     "/sessions/{id}/board/settings": {
       "put": {
-        "summary": "Set review mode (fast, normal, thorough) and limits",
+        "summary": "Set the review mode (fast, normal, thorough), and limits.reviewLines and limits.reviewFiles, above which Normal mode reviews a card",
         "responses": {
           "200": {
             "description": "OK"

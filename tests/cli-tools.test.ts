@@ -113,7 +113,7 @@ describe('leaving things out of a run', () => {
   it.each([['2.5.1', { servers: { docs: { type: 'local', command: ['true'], disabled: true } } }], ['1.3.0', { docs: { enabled: false } }]])('OpenCode %s gets inline config', async (version, expected) => {
     process.env.FAKE_VERSION = version;
     try {
-      const turn = { cwd: dir, model: 'm', prompt: 'x', timeoutMs: 5000, mcp };
+      const turn = { cwd: dir, model: 'm', prompt: 'x', mcp };
       const run = JSON.parse((await new OpencodeAdapter().runTurn({ ...turn, off: { mcpServers: ['docs', 'board'], skills: ['notes'] } })).text);
       expect(run.mcp).toMatchObject({ ...expected, board: { enabled: true } });
       expect(run.permission).toMatchObject({ edit: 'allow', skill: { notes: 'deny' } });

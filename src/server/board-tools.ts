@@ -6,7 +6,7 @@ import { getSession } from './session-store.ts';
 import { planners } from './brainstorm.ts';
 import { worktreeManager } from './worktree-manager.ts';
 import { turnChanges } from './turn-changes.ts';
-import { Card, CardInput, CardPatch, PeerId } from '../shared/board.ts';
+import { Card, CardInput, CardPatch, LIMITS, PeerId } from '../shared/board.ts';
 import { Session } from '../shared/types.ts';
 
 /**
@@ -28,6 +28,7 @@ export interface ToolContext {
 
 const str = (description: string) => ({ type: 'string', description });
 const strList = (description: string) => ({ type: 'array', items: { type: 'string' }, description });
+const atMost = (chars: number) => `At most ${chars} characters.`;
 const planVersion = { type: 'number', description: 'The planVersion from your last board_read. Rejected if the plan changed since.' };
 
 const cardFields = {
@@ -38,6 +39,9 @@ const cardFields = {
   dependsOn: strList('Ids of cards that must be finished first'),
   minTier: { type: 'number', enum: [1, 2, 3], description: 'Lowest peer tier allowed to claim it. Leave out unless the card needs a stronger model.' }
 };
+
+/** Arguments that end up on a card, by name. */
+const TEXT_LIMITS: Record<string, number> = { summary: LIMITS.summaryChars, text: LIMITS.noteChars, reason: LIMITS.noteChars, question: LIMITS.noteChars, findings: LIMITS.noteChars };
 
 export const BOARD_TOOLS: ToolDefinition[] = [
   {
@@ -66,7 +70,7 @@ export const BOARD_TOOLS: ToolDefinition[] = [
   {
     name: 'card_note',
     description: "Add a comment to a card's thread. Each turn starts with no memory, so write down anything the next reader needs.",
-    inputSchema: { type: 'object', properties: { cardId: str('Card'), text: str('The note') }, required: ['cardId', 'text'] }
+    inputSchema: { type: 'object', properties: { cardId: str('Card'), text: str(`The note. ${atMost(LIMITS.noteChars)}`) }, required: ['cardId', 'text'] }
   },
   {
     name: 'card_submit',
@@ -76,7 +80,7 @@ export const BOARD_TOOLS: ToolDefinition[] = [
       type: 'object',
       properties: {
         cardId: str('Card you hold'),
-        summary: str('A few sentences: what you did and anything the next reader must know'),
+        summary: str(`A few sentences: what you did and anything the next reader must know. ${atMost(LIMITS.summaryChars)} Put details in card notes.`),
         requestReview: { type: 'boolean', description: 'Ask for a review even if the change is small' },
         passed: { type: 'boolean', description: 'Verify cards only: whether verification passed' }
       },
@@ -158,14 +162,14 @@ export const BOARD_TOOLS: ToolDefinition[] = [
     description: 'Finish a review card you hold. Passing merges the work; rejecting sends it back with your findings.',
     inputSchema: {
       type: 'object',
-      properties: { cardId: str('Review card you hold'), pass: { type: 'boolean' }, findings: str('What you checked and what you found') },
+      properties: { cardId: str('Review card you hold'), pass: { type: 'boolean' }, findings: str(`What you checked and what you found. ${atMost(LIMITS.noteChars)}`) },
       required: ['cardId', 'pass', 'findings']
     }
   },
   {
     name: 'ask_user',
     description: 'Send the user one question about a card. Use it when only the user can decide, and always when the spec looks wrong or incomplete: peers never change the spec.',
-    inputSchema: { type: 'object', properties: { cardId: str('Card the question is about'), question: str('One question') }, required: ['cardId', 'question'] }
+    inputSchema: { type: 'object', properties: { cardId: str('Card the question is about'), question: str(`One question. ${atMost(LIMITS.noteChars)}`) }, required: ['cardId', 'question'] }
   }
 ];
 
@@ -239,6 +243,12 @@ export class BoardTools {
     const { board, session } = this.context(ctx);
     const a = args || {};
     const peer = ctx.peerId;
+
+    // Checked before anything changes, so that the peer can shorten the text and call again.
+    for (const [field, most] of Object.entries(TEXT_LIMITS)) {
+      const length = typeof a[field] === 'string' ? a[field].trim().length : 0;
+      if (length > most) throw new BoardError('invalid', `${field} has ${length} characters and may have ${most}. Nothing was changed. Shorten it${field === 'summary' ? ' and put details in card notes' : ''}, then call ${name} again.`);
+    }
 
     // After any of these the card's files may be someone else's, or gone.
     if (HANDS_ON.has(name)) await turnChanges.mark(session.id, peer, String(a.cardId));

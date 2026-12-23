@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { Session, SessionAgentConfig, SessionCreateInput } from '../../shared/types.ts';
-import { ReviewMode, Tier } from '../../shared/board.ts';
+import { ReviewMode, suggestTier, Tier } from '../../shared/board.ts';
 import { worktreeManager } from '../worktree-manager.ts';
 import { costEngine } from '../cost-engine.ts';
 import { sessionStore, getSession } from '../session-store.ts';
@@ -21,14 +21,6 @@ export const sessionsRouter = Router();
 export { getSession };
 
 const REVIEW_MODES: ReviewMode[] = ['fast', 'normal', 'thorough'];
-
-/** Suggests a tier from a model name; the user can change it. */
-export function suggestTier(model: string): Tier {
-  const m = (model || '').toLowerCase();
-  if (/haiku|mini|nano|lite|flash|small|ollama|local|qwen|deepseek|llama/.test(m)) return 1;
-  if (/opus|fable|mythos|ultra|\bo1\b|\bo3\b|pro\b|gpt-5|gpt-6/.test(m)) return 3;
-  return 2;
-}
 
 /** Builds the worker map, giving each worker a unique peer id such as "claude-1". */
 export function buildWorkers(agents: SessionAgentConfig[] | undefined): Session['agents'] {
@@ -54,9 +46,6 @@ export function withCost(session: Session) {
     customizations: maskCustomizations(session.customizations),
     cost: {
       currency: 'USD' as const,
-      inputCostUsd: 0,
-      outputCostUsd: 0,
-      cachedCostUsd: 0,
       totalCostUsd: cost.totalCostUsd,
       formattedTotal: cost.formattedTotal
     }
@@ -160,6 +149,7 @@ sessionsRouter.put('/sessions/:id/agents', (req, res) => {
   session.agents = buildWorkers(agents);
   sessionStore.save(session);
   syncPeers(session);
+  scheduler.dismissRemoved(session.id);
   scheduler.poke(session.id);
   res.json({ status: 'workers_updated', agents: session.agents });
 });

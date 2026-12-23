@@ -42,9 +42,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved, no
     gitPath: 'git',
     defaultRepoPath: '',
     port: 4100,
-    theme: 'dark' as 'dark' | 'light' | 'system',
-    currency: 'USD',
-    budgetAlertThreshold: 20
+    theme: 'dark' as 'dark' | 'light' | 'system'
   });
 
   const [detectedBinaries, setDetectedBinaries] = useState<Record<string, string>>({});
@@ -490,7 +488,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved, no
                   <span>General Application & Workspace Defaults</span>
                 </h2>
                 <p className="text-xs text-ink-600 mt-1">
-                  Manage Git integration, project directory, port configurations, and cost telemetry.
+                  Git path, default repository and server port.
                 </p>
               </div>
 
@@ -585,7 +583,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved, no
                   </span>
                 </div>
 
-                {/* HTTP Port & Telemetry */}
+                {/* HTTP Port */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-ink-100">
                   <div>
                     <label className="text-xs font-semibold text-ink-800 block mb-1">
@@ -595,35 +593,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, onSaved, no
                       type="number"
                       value={app.port}
                       onChange={e => setApp({ ...app, port: Number(e.target.value) })}
-                      className="w-full bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-lav-300"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-semibold text-ink-800 block mb-1">
-                      Display Currency
-                    </label>
-                    <select
-                      value={app.currency}
-                      onChange={e => setApp({ ...app, currency: e.target.value })}
-                      className="w-full bg-ink-0 shadow-soft rounded-xl px-3 py-1.5 text-xs text-ink-800 focus:outline-none focus:border-ink-300"
-                    >
-                      <option value="USD">USD ($)</option>
-                      <option value="EUR">EUR (€)</option>
-                      <option value="GBP">GBP (£)</option>
-                      <option value="JPY">JPY (¥)</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-semibold text-ink-800 block mb-1">
-                      Budget Alert ($)
-                    </label>
-                    <input
-                      type="number"
-                      step="1"
-                      value={app.budgetAlertThreshold}
-                      onChange={e => setApp({ ...app, budgetAlertThreshold: Number(e.target.value) })}
                       className="w-full bg-ink-50 rounded-xl px-3 py-2 text-xs text-ink-800 font-mono ring-1 ring-ink-200 focus:outline-none focus:ring-lav-300"
                     />
                   </div>

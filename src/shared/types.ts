@@ -27,9 +27,6 @@ export interface TokenUsage {
 
 export interface CostBreakdown {
   currency: 'USD';
-  inputCostUsd: number;
-  outputCostUsd: number;
-  cachedCostUsd: number;
   totalCostUsd: number;
   formattedTotal: string;
 }
@@ -329,8 +326,6 @@ export interface AppLevelConfig {
     defaultRepoPath: string;
     port: number;
     theme: 'dark' | 'light' | 'system';
-    currency: string;
-    budgetAlertThreshold: number;
   };
   detectedBinaries?: Record<string, string>;
 }

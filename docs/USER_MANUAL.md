@@ -89,7 +89,8 @@ Workers run in short turns without memory of earlier ones, so what they learn is
 - One worker per card, one card per worker, and no overlapping file scopes.
 - Changes outside a card's file scope are refused.
 - A card is never reviewed by its author.
-- A card goes back to the board after 20 minutes without a turn, or after 3 turns in a row that change no files.
+- A card goes back to the board when a turn fails, or after 3 turns in a row that change no files.
+- A turn may take as long as it needs. It is ended only when the CLI gives no sign of life for 30 minutes.
 
 A finished card is merged into the session branch. A merge that conflicts becomes a card of its own.
 
@@ -115,7 +116,7 @@ A card moves to **Needs you** when a worker has a question, when it has come bac
 
 Other messages during a running goal become new cards. To talk to one worker instead, tag it: `@claude-1 why did you split c4?`. This works at any time; a busy worker answers when its turn ends.
 
-A goal **pauses** when it cannot go on, for example after 40 changes to the plan. The board says why. Press **Resume** or type `resume`.
+A goal **pauses** when it cannot go on, for example after 40 changes to the plan. Making the first plan does not count. The board says why. Press **Resume** or type `resume`.
 
 Notifications tell you about questions, pauses and finished goals. The desktop app asks for permission at the first one. In a browser, switch them on under **Settings → App & Workspace**.
 
@@ -162,7 +163,7 @@ Terminals keep running when you hide the panel or reload. Closing a tab or quitt
 ![Settings: paths to the agent CLIs](images/settings.png)
 
 - **Agent Binaries:** where the CLIs are.
-- **App & Workspace:** Git path, default repository, port, currency and notifications. A new port applies after a restart.
+- **App & Workspace:** Git path, default repository, port and notifications. A new port applies after a restart.
 
 ### Skills and tools of a session
 
@@ -202,7 +203,7 @@ More tools manage sessions, goals, skills and merges; `tools/list` describes the
 ## 14. Good to know
 
 - **Agents run without asking for permission.** Claude Code, OpenCode and Cursor CLI can run commands and change files anywhere your account can; Codex stays in its workspace sandbox. File scopes are checked when a card is handed in, not while the worker edits. Use Smith where that is acceptable.
-- **Cost figures are estimates** at list prices, not charges. Only Claude Code reports its usage; the other CLIs add nothing to the total.
+- **Cost figures are estimates** by Claude Code, not charges. The other CLIs report none, so they add nothing to the total.
 - **Cursor CLI** cannot be limited to some MCP servers and skills: its workers use all it has. Listing those of OpenCode needs version 2.
 - **Usage limits** are recognised by the CLI's error text. If the wording changes, the turn counts as an ordinary failure.
 - **Other machines** cannot reach Smith unless you set the `HOST` environment variable.

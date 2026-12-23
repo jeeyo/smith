@@ -1,18 +1,19 @@
 import {
   BoardData,
-  BoardLimits,
   BoardLogEntry,
   Card,
   CardInput,
   CardPatch,
   CardState,
-  DEFAULT_LIMITS,
+  DEFAULT_REVIEW_LIMITS,
   DiffStat,
   HarnessId,
+  LIMITS,
   Note,
   NoteKind,
   Peer,
   PeerId,
+  ReviewLimits,
   ReviewMode,
   SpecTasks,
   Tier
@@ -46,9 +47,7 @@ export class BoardError extends Error {
 type Actor = PeerId | 'board' | 'user' | 'spec';
 
 const RESOLVED: CardState[] = ['done', 'cancelled'];
-const MAX_NOTE_CHARS = 2000;
 const NO_REVIEWER = 'Not reviewed: no worker other than its author can run right now.';
-const MAX_SUMMARY_CHARS = 600;
 
 // ---------------------------------------------------------------------------------------
 // File scopes
@@ -194,7 +193,7 @@ export type WakeReason =
   | { kind: 'continue'; cardId: string }
   | { kind: 'claimable'; cardIds: string[] };
 
-export function emptyBoard(sessionId: string, overrides: Partial<BoardLimits> = {}): BoardData {
+export function emptyBoard(sessionId: string): BoardData {
   return {
     sessionId,
     version: 0,
@@ -203,7 +202,7 @@ export function emptyBoard(sessionId: string, overrides: Partial<BoardLimits> = 
     order: [],
     peers: {},
     reviewMode: 'normal',
-    limits: { ...DEFAULT_LIMITS, ...overrides },
+    limits: {},
     goal: { text: '', status: 'idle', verifyCommands: [] },
     counters: { nextCard: 1, nextNote: 1, planEdits: 0, turns: 0 }
   };
@@ -211,8 +210,12 @@ export function emptyBoard(sessionId: string, overrides: Partial<BoardLimits> = 
 
 export class Board {
   constructor(public data: BoardData, private hooks: BoardHooks = {}, private now: () => number = Date.now) {
-    // Tolerate boards written by an older build.
-    this.data.limits = { ...DEFAULT_LIMITS, ...this.data.limits };
+    // Older builds saved every limit, defaults included. Only a changed review limit is kept.
+    this.data.limits = Object.fromEntries(
+      Object.entries(DEFAULT_REVIEW_LIMITS)
+        .map(([key, normal]) => [key, this.data.limits?.[key as keyof ReviewLimits], normal])
+        .filter(([, value, normal]) => value !== undefined && value !== normal)
+    );
   }
 
   get sessionId(): string {
@@ -264,7 +267,8 @@ export class Board {
       author,
       at: this.now(),
       kind,
-      text: text.length > MAX_NOTE_CHARS ? text.slice(0, MAX_NOTE_CHARS) + ' …[truncated]' : text,
+      // Peers' texts were checked when they came in, and the user's are kept whole.
+      text: author === 'board' && text.length > 2 * LIMITS.noteChars ? text.slice(0, 2 * LIMITS.noteChars) + ' …[truncated]' : text,
       proposal
     };
     card.thread.push(note);
@@ -281,7 +285,6 @@ export class Board {
 
   private setReady(card: Card) {
     card.owner = undefined;
-    card.leaseExpiresAt = undefined;
     if (this.depsResolved(card)) {
       card.state = 'ready';
       card.readySince = this.now();
@@ -340,7 +343,7 @@ export class Board {
   }
 
   private countPlanEdit() {
-    if (this.data.counters.planEdits >= this.data.limits.maxPlanEdits) {
+    if (this.data.counters.planEdits >= LIMITS.maxPlanEdits) {
       this.pause(`The team has changed the plan ${this.data.counters.planEdits} times. Review the board and resume to allow more changes.`);
       throw new BoardError('limit', 'The plan-edit limit for this goal is reached; further edits need the user to resume the goal.');
     }
@@ -410,6 +413,10 @@ export class Board {
       };
     }
     this.data.peers = next;
+    // Nobody else would ever continue or give back a card whose holder is gone.
+    for (const owner of new Set(this.cards().map(c => c.owner))) {
+      if (owner && !next[owner]) this.putBack(owner, `@${owner} was taken off the team`);
+    }
     this.record('user', 'team_set', { detail: peers.map(p => `${p.id} (${p.harness} · ${p.model})`).join(', ') });
   }
 
@@ -641,12 +648,16 @@ export class Board {
     this.record('user', 'edited', { cardId, detail: Object.keys(patch).join(', '), plan: true });
   }
 
-  setLimits(limits: Partial<BoardLimits>) {
+  reviewLimits(): ReviewLimits {
+    return { ...DEFAULT_REVIEW_LIMITS, ...this.data.limits };
+  }
+
+  setReviewLimits(limits: Record<string, unknown>) {
     for (const [key, value] of Object.entries(limits)) {
-      if (key in this.data.limits && typeof value === 'number' && Number.isFinite(value) && value > 0) {
-        (this.data.limits as any)[key] = value;
-      }
+      if (!Object.hasOwn(DEFAULT_REVIEW_LIMITS, key)) throw new BoardError('invalid', `${key} cannot be changed. Only ${Object.keys(DEFAULT_REVIEW_LIMITS).join(' and ')} can.`);
+      if (!Number.isInteger(value) || (value as number) < 1) throw new BoardError('invalid', `${key} must be a whole number of 1 or more`);
     }
+    Object.assign(this.data.limits, limits);
     this.record('user', 'limits_set', { detail: Object.keys(limits).join(', ') });
   }
 
@@ -659,12 +670,6 @@ export class Board {
     this.data.counters.turns += 1;
     const peer = this.data.peers[peerId];
     if (peer) peer.turns += 1;
-    // A turn renews the leases the peer holds.
-    for (const card of this.cards()) {
-      if (card.owner === peerId && card.state === 'claimed') {
-        card.leaseExpiresAt = this.now() + this.data.limits.leaseMs;
-      }
-    }
   }
 
   // ---- reading --------------------------------------------------------------------------
@@ -680,7 +685,7 @@ export class Board {
       if (offered?.status === 'active') return `it is on offer to @${card.offeredTo.peer}`;
     }
     if (card.minTier && peer.tier < card.minTier) return `it needs tier ${card.minTier} and you are tier ${peer.tier}`;
-    if (this.wipOf(peerId) >= this.data.limits.wipPerPeer) return 'you already hold a card; submit, release or block it first';
+    if (this.wipOf(peerId) >= LIMITS.wipPerPeer) return 'you already hold a card; submit, release or block it first';
     if (card.kind === 'review') {
       const target = card.targetId ? this.data.cards[card.targetId] : undefined;
       if (target?.author === peerId) return 'you wrote the work under review';
@@ -767,7 +772,6 @@ export class Board {
     }
     card.owner = peerId;
     card.state = 'claimed';
-    card.leaseExpiresAt = this.now() + this.data.limits.leaseMs;
     card.offeredTo = undefined;
     card.readySince = undefined;
     card.updatedAt = this.now();
@@ -807,17 +811,18 @@ export class Board {
     if (this.data.reviewMode === 'fast') return false;
     if (this.data.reviewMode === 'thorough') return true;
     const diff = input.diff;
+    const { reviewLines, reviewFiles } = this.reviewLimits();
     return Boolean(
       card.reviewRequested ||
         input.requestReview ||
         card.bounces > 0 ||
-        (diff && (diff.lines > this.data.limits.reviewLines || diff.files.length > this.data.limits.reviewFiles))
+        (diff && (diff.lines > reviewLines || diff.files.length > reviewFiles))
     );
   }
 
   submit(peerId: PeerId, cardId: string, input: SubmitInput): SubmitOutcome {
     const card = this.ownedClaimed(peerId, cardId);
-    const summary = (input.summary || '').trim().slice(0, MAX_SUMMARY_CHARS);
+    const summary = (input.summary || '').trim();
     if (!summary) throw new BoardError('invalid', 'A submit needs a summary of what was done');
 
     if (card.kind === 'review') {
@@ -874,7 +879,6 @@ export class Board {
 
     card.result = { summary };
     card.owner = undefined;
-    card.leaseExpiresAt = undefined;
     card.state = 'in_review';
     card.updatedAt = this.now();
 
@@ -913,7 +917,6 @@ export class Board {
   private finish(card: Card, result: Card['result']) {
     card.state = 'done';
     card.owner = undefined;
-    card.leaseExpiresAt = undefined;
     card.result = result;
     card.updatedAt = this.now();
     this.unblockDependants();
@@ -994,9 +997,8 @@ export class Board {
       }
     }
 
-    if (card.bounces >= this.data.limits.maxBounces) {
+    if (card.bounces >= LIMITS.maxBounces) {
       card.owner = undefined;
-      card.leaseExpiresAt = undefined;
       card.state = 'needs_user';
       card.resumeState = 'ready';
       card.updatedAt = this.now();
@@ -1037,7 +1039,6 @@ export class Board {
     card.dependsOn = deps;
     card.blocker = { reason: reason.trim(), by: peerId };
     card.owner = undefined;
-    card.leaseExpiresAt = undefined;
     card.state = 'blocked';
     card.updatedAt = this.now();
     this.addNote(card, peerId, 'blocker', `${reason.trim()} (waiting for ${open.join(', ')})`);
@@ -1049,7 +1050,8 @@ export class Board {
     this.checkPlanVersion(planVersion);
     if (input.kind && input.kind !== 'work') throw new BoardError('invalid', 'Peers can only create work cards');
     this.checkInput(input);
-    this.countPlanEdit();
+    // Cards made while the goal is being broken down are the plan, not changes to it.
+    if (!this.cards().some(c => c.kind === 'plan' && !RESOLVED.includes(c.state))) this.countPlanEdit();
     const card = this.newCard({ ...input, kind: 'work' }, peerId);
     if (reason?.trim()) this.addNote(card, peerId, 'decision', `Created: ${reason.trim()}`);
     this.record(peerId, 'created', { cardId: card.id, reason, detail: card.title, plan: true });
@@ -1085,7 +1087,6 @@ export class Board {
     }
     card.state = 'cancelled';
     card.owner = undefined;
-    card.leaseExpiresAt = undefined;
     card.updatedAt = this.now();
     this.addNote(card, peerId, 'decision', `Split into ${created.map(c => c.id).join(', ')}: ${reason.trim()}`);
     this.record(peerId, 'split', { cardId, reason: reason.trim(), detail: created.map(c => c.id).join(', '), plan: true });
@@ -1186,7 +1187,6 @@ export class Board {
     this.countPlanEdit();
     card.state = 'cancelled';
     card.owner = undefined;
-    card.leaseExpiresAt = undefined;
     card.updatedAt = this.now();
     this.addNote(card, peerId, 'decision', `Cancelled: ${reason.trim()}`);
     this.unblockDependants();
@@ -1205,7 +1205,7 @@ export class Board {
     if (card.delegationChain.includes(toPeer)) {
       throw new BoardError('not_allowed', `@${toPeer} already handed this card on; it cannot go back to them`);
     }
-    if (card.delegationChain.length >= this.data.limits.maxDelegationChain) {
+    if (card.delegationChain.length >= LIMITS.maxDelegationChain) {
       throw new BoardError('limit', `${cardId} has been handed on ${card.delegationChain.length} times already; do it, split it, or ask the user`);
     }
     if (card.minTier && target.tier < card.minTier) {
@@ -1214,7 +1214,7 @@ export class Board {
     if (!reason?.trim()) throw new BoardError('invalid', 'Delegating a card needs a reason');
     card.delegationChain.push(peerId);
     this.setReady(card);
-    card.offeredTo = { peer: toPeer, until: this.now() + this.data.limits.offerMs };
+    card.offeredTo = { peer: toPeer, until: this.now() + LIMITS.offerMs };
     this.addNote(card, peerId, 'decision', `Offered to @${toPeer}: ${reason.trim()}`);
     this.record(peerId, 'delegated', { cardId, reason: reason.trim(), detail: toPeer });
   }
@@ -1233,14 +1233,13 @@ export class Board {
     if (target.state !== 'in_review') {
       review.state = 'cancelled';
       review.owner = undefined;
-      review.leaseExpiresAt = undefined;
       review.updatedAt = this.now();
       this.addNote(review, 'board', 'decision', `${target.id} is ${target.state} and no longer waiting for this review. Findings: ${text}`);
       this.record(peerId, 'review_stale', { cardId: review.id, detail: target.id });
       return { outcome: 'stale', targetId: target.id };
     }
     this.addNote(review, peerId, 'result', text);
-    this.finish(review, { summary: `${pass ? 'Passed' : 'Rejected'}: ${text.slice(0, MAX_SUMMARY_CHARS)}`, passed: pass });
+    this.finish(review, { summary: `${pass ? 'Passed' : 'Rejected'}: ${text.length > LIMITS.summaryChars ? `${text.slice(0, LIMITS.summaryChars)}…` : text}`, passed: pass });
     if (pass) {
       this.addNote(target, peerId, 'decision', `Review passed: ${text}`);
       this.record(peerId, 'review_passed', { cardId: target.id });
@@ -1262,7 +1261,6 @@ export class Board {
     if (!question?.trim()) throw new BoardError('invalid', 'ask_user needs a question');
     card.resumeState = 'ready';
     card.owner = undefined;
-    card.leaseExpiresAt = undefined;
     card.state = 'needs_user';
     card.updatedAt = this.now();
     this.addNote(card, peerId, 'question', question.trim());
@@ -1380,22 +1378,6 @@ export class Board {
     this.record('board', 'stalled', { cardId, detail: `${peerId}: ${turns} turns` });
   }
 
-  /** Returns cards whose lease ran out to the board. Peers with a turn in flight are left alone. */
-  expireLeases(busy: Set<PeerId>): string[] {
-    const now = this.now();
-    const expired: string[] = [];
-    for (const card of this.cards()) {
-      if (card.state !== 'claimed' || !card.owner || busy.has(card.owner)) continue;
-      if (card.leaseExpiresAt !== undefined && card.leaseExpiresAt <= now) {
-        const owner = card.owner;
-        this.bounce(card, owner, `@${owner}'s lease on this card ran out.`);
-        expired.push(card.id);
-      }
-    }
-    if (expired.length > 0) this.record('board', 'leases_expired', { detail: expired.join(', ') });
-    return expired;
-  }
-
   /** Ready cards nobody has taken in time, or that no peer on the team may take, go to the user. */
   escalateOrphans(idlePeers: PeerId[], beingTaken: Set<string> = new Set()): string[] {
     const now = this.now();
@@ -1404,7 +1386,7 @@ export class Board {
     for (const card of this.cards()) {
       if (card.state !== 'ready' || beingTaken.has(card.id) || stranded.has(card)) continue;
       const noTier = card.minTier !== undefined && !this.activePeers().some(p => p.tier >= card.minTier!);
-      const waited = card.readySince !== undefined && now - card.readySince >= this.data.limits.readyWaitMs && idlePeers.length > 0;
+      const waited = card.readySince !== undefined && now - card.readySince >= LIMITS.readyWaitMs && idlePeers.length > 0;
       if (!noTier && !waited) continue;
       card.state = 'needs_user';
       card.resumeState = 'ready';

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { Board, BoardError, emptyBoard, matchesScope, parseSpecTasks, scopesOverlap } from '../src/server/board.ts';
-import { BoardLogEntry, CardInput } from '../src/shared/board.ts';
+import { BoardLogEntry, CardInput, LIMITS } from '../src/shared/board.ts';
 
 let clock = 1_000_000;
 let log: BoardLogEntry[] = [];
@@ -294,13 +294,32 @@ describe('Board', () => {
     expect(a.state).toBe('ready');
   });
 
-  it('returns expired leases to the board and escalates after repeated bounces (rule 8)', () => {
+  it('leaves a card with its holder however long the goal is paused or the app closed', () => {
     const [a] = start(board, [task('A')]);
     board.claim('a', a.id);
-    clock += board.data.limits.leaseMs + 1;
-    expect(board.expireLeases(new Set(['a']))).toEqual([]); // a turn is in flight
-    expect(board.expireLeases(new Set())).toEqual([a.id]);
+    board.pause('later');
+    clock += 24 * 3600_000;
+    board.resume();
+    expect(board.escalateOrphans(['b'])).toEqual([]);
+    expect(board.wakeReason('a')).toEqual({ kind: 'continue', cardId: a.id });
+    expect(a.bounces).toBe(0);
+  });
+
+  it('returns the card of a peer the user takes off the team, without a penalty (rule 8)', () => {
+    const [a, b] = start(board, [task('A', { fileScope: ['a'] }), task('B', { fileScope: ['b'] })]);
+    board.claim('a', a.id);
+    board.claim('b', b.id);
+    board.setPeers([{ id: 'b', harness: 'claude', model: 'm', tier: 2 }]);
     expect(a.state).toBe('ready');
+    expect(a.owner).toBeUndefined();
+    expect(a.bounces).toBe(0);
+    expect(b.owner).toBe('b');
+  });
+
+  it('escalates a card after repeated bounces', () => {
+    const [a] = start(board, [task('A')]);
+    board.claim('a', a.id);
+    board.turnFailed('a', 'crashed');
     expect(a.bounces).toBe(1);
 
     board.claim('b', a.id);
@@ -409,12 +428,37 @@ describe('Board', () => {
   });
 
   it('caps plan edits, pausing for the user', () => {
-    board.setLimits({ maxPlanEdits: 2 });
     start(board, [task('A')]);
-    board.create('a', task('B', { fileScope: ['b'] }), 'r', board.data.planVersion);
-    board.create('a', task('C', { fileScope: ['c'] }), 'r', board.data.planVersion);
-    expectCode(() => board.create('a', task('D', { fileScope: ['d'] }), 'r', board.data.planVersion), 'limit');
+    const add = (n: number) => board.create('a', task(`N${n}`, { fileScope: [`n${n}`] }), 'r', board.data.planVersion);
+    for (let n = 0; n < LIMITS.maxPlanEdits; n++) add(n);
+    expectCode(() => add(99), 'limit');
     expect(board.data.goal.status).toBe('paused');
+  });
+
+  it('does not count the cards of the first plan as changes to it', () => {
+    board.startGoal('Build it', undefined, null);
+    const plan = board.cards()[0];
+    board.claim('a', plan.id);
+    const add = (n: number) => board.create('a', task(`N${n}`, { fileScope: [`n${n}`] }), 'r', board.data.planVersion);
+    for (let n = 0; n < LIMITS.maxPlanEdits + 10; n++) add(n);
+    expect(board.data.counters.planEdits).toBe(0);
+    board.submit('a', plan.id, { summary: 'planned' });
+    add(99);
+    expect(board.data.counters.planEdits).toBe(1);
+    expect(board.data.goal.status).toBe('running');
+  });
+
+  it('lets only the review limits be changed, and saves only what differs', () => {
+    expect(board.data.limits).toEqual({});
+    expect(board.reviewLimits()).toEqual({ reviewLines: 150, reviewFiles: 5 });
+    board.setReviewLimits({ reviewLines: 10 });
+    expect(board.reviewLimits()).toEqual({ reviewLines: 10, reviewFiles: 5 });
+    for (const bad of [{ maxBounces: 9 }, { reviewLines: 0 }, { reviewFiles: 1.5 }, { reviewFiles: '3' }]) {
+      expectCode(() => board.setReviewLimits(bad), 'invalid');
+    }
+    // A board of an older build holds every limit.
+    const old = new Board({ ...emptyBoard('s2'), limits: { leaseMs: 1, maxBounces: 3, reviewLines: 150, reviewFiles: 9 } as any });
+    expect(old.data.limits).toEqual({ reviewFiles: 9 });
   });
 
   it('does not complete the goal while cards added during verification are open', () => {
@@ -492,7 +536,7 @@ describe('Board', () => {
 
   it('does not escalate a waiting card that a peer is being woken for', () => {
     const [a] = start(board, [task('A')]);
-    clock += board.data.limits.readyWaitMs + 1;
+    clock += LIMITS.readyWaitMs + 1;
     expect(board.escalateOrphans(['b'], new Set([a.id]))).toEqual([]);
     expect(board.escalateOrphans(['b'])).toEqual([a.id]);
   });

@@ -143,10 +143,12 @@ export function runCli(
       return;
     }
 
-    const timer = setTimeout(() => {
+    // 0 means no limit.
+    const timeoutMs = options.timeoutMs ?? 120_000;
+    const timer = timeoutMs > 0 ? setTimeout(() => {
       killTree(proc);
       finish({ stdout, stderr, code: 124, timedOut: true });
-    }, options.timeoutMs ?? 120000);
+    }, timeoutMs) : undefined;
     options.signal?.addEventListener('abort', onAbort, { once: true });
 
     proc.stdin?.on('error', () => {});

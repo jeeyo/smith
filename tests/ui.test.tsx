@@ -13,10 +13,9 @@ import { Sidebar } from '../src/client/components/Sidebar.tsx';
 import { newsIn } from '../src/client/notifications.ts';
 import { MarkdownContent } from '../src/client/components/MarkdownContent.tsx';
 import { GoalChat } from '../src/client/components/GoalChat.tsx';
-import { NewSessionModal, suggestTier } from '../src/client/components/NewSessionModal.tsx';
+import { NewSessionModal } from '../src/client/components/NewSessionModal.tsx';
 import { Board, emptyBoard } from '../src/server/board.ts';
-import { suggestTier as serverSuggestTier } from '../src/server/routes/sessions.router.ts';
-import { BoardLogEntry, TurnRecord } from '../src/shared/board.ts';
+import { BoardLogEntry, suggestTier, TurnRecord } from '../src/shared/board.ts';
 import { Session } from '../src/shared/types.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -216,10 +215,10 @@ describe('NewSessionModal', () => {
     expect(renderToStaticMarkup(<NewSessionModal isOpen={false} onClose={noop} availableModels={[]} onCreateSession={async () => null} />)).toBe('');
   });
 
-  it('suggests the same tier in the form as the server assigns', () => {
-    for (const model of ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'gpt-4o-mini', 'gpt-6.1-sol', 'ollama/qwen', 'something-else']) {
-      expect(suggestTier(model)).toBe(serverSuggestTier(model));
-    }
+  it('suggests a tier from the model name', () => {
+    for (const model of ['google/gemini-3.1-pro', 'gemini-3.1-ultra', 'gpt-6.1-sol']) expect(suggestTier(model), model).toBe(3);
+    for (const model of ['minimax-m2', 'something-else']) expect(suggestTier(model), model).toBe(2);
+    for (const model of ['gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gpt-4o-mini', 'o3-mini', 'ollama/qwen3', 'llama/muse-glimmer-1.5_30b']) expect(suggestTier(model), model).toBe(1);
     expect(suggestTier('claude-opus-5-5')).toBe(3);
     expect(suggestTier('claude-haiku-5-5')).toBe(1);
     expect(suggestTier('claude-sonnet-5-5')).toBe(2);

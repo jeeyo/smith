@@ -51,7 +51,6 @@ export interface Card {
   kind: CardKind;
   state: CardState;
   owner?: PeerId;
-  leaseExpiresAt?: number;
   fileScope: string[];
   dependsOn: string[];
   minTier?: Tier;
@@ -95,31 +94,29 @@ export interface Peer {
   turns: number;
 }
 
-export interface BoardLimits {
-  wipPerPeer: number;
-  leaseMs: number;
-  maxBounces: number;
-  maxDelegationChain: number;
-  maxPlanEdits: number;
-  readyWaitMs: number;
-  offerMs: number;
-  reviewLines: number;
-  reviewFiles: number;
-  turnTimeoutMs: number;
-}
-
-export const DEFAULT_LIMITS: BoardLimits = {
+/** Guards of the board. They stop loops a worker cannot notice itself, so they are not settings. */
+export const LIMITS = {
+  /** Cards a peer may hold at once. */
   wipPerPeer: 1,
-  leaseMs: 20 * 60_000,
+  /** Times a card may come back unfinished before the user is asked. */
   maxBounces: 3,
   maxDelegationChain: 2,
+  /** Changes to a plan before the user is asked. Making the first plan does not count. */
   maxPlanEdits: 40,
   readyWaitMs: 30 * 60_000,
   offerMs: 10 * 60_000,
-  reviewLines: 150,
-  reviewFiles: 5,
-  turnTimeoutMs: 15 * 60_000
-};
+  /** The longest texts a peer may write. Longer ones are refused, so nothing is lost unnoticed. */
+  summaryChars: 600,
+  noteChars: 2000
+} as const;
+
+/** In Normal mode, a card that changes more than this is reviewed. */
+export interface ReviewLimits {
+  reviewLines: number;
+  reviewFiles: number;
+}
+
+export const DEFAULT_REVIEW_LIMITS: ReviewLimits = { reviewLines: 150, reviewFiles: 5 };
 
 export type GoalStatus = 'idle' | 'running' | 'paused' | 'completed';
 
@@ -181,7 +178,8 @@ export interface BoardData {
   order: string[];
   peers: Record<PeerId, Peer>;
   reviewMode: ReviewMode;
-  limits: BoardLimits;
+  /** Only what was changed for this session, so new defaults reach the others. */
+  limits: Partial<ReviewLimits>;
   goal: GoalState;
   brainstorm?: Brainstorm;
   counters: { nextCard: number; nextNote: number; planEdits: number; turns: number };
@@ -243,4 +241,13 @@ export interface TurnRecord {
   activity?: TurnActivity;
   /** Set once the turn has ended, when it changed files. */
   changes?: TurnChange[];
+}
+
+/** Suggests a tier from a model name; the user can change it. */
+export function suggestTier(model: string): Tier {
+  const m = (model || '').toLowerCase();
+  // Short words must stand alone: "gemini" and "minimax" are not "mini".
+  if (/qwen|deepseek|llama/.test(m) || /(?<![a-z])(haiku|mini|nano|lite|flash|small|local)(?![a-z])/.test(m)) return 1;
+  if (/opus|fable|mythos|ultra|\bo1\b|\bo3\b|pro\b|gpt-5|gpt-6/.test(m)) return 3;
+  return 2;
 }

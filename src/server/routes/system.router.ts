@@ -108,19 +108,6 @@ systemRouter.post('/system/models/refresh', async (_req, res) => {
   res.json({ status: 'refreshed', lastRefreshedAt: modelDiscoveryEngine.getLastRefreshedAt(), count: models.length, models });
 });
 
-systemRouter.get('/system/pricing', (_req, res) => {
-  res.json({ currency: 'USD', rates: costEngine.getPricing() });
-});
-
-systemRouter.put('/system/pricing', (req, res) => {
-  const { model, pricing } = req.body || {};
-  if (!model || !pricing) {
-    return res.status(400).json({ error: 'model and pricing object required' });
-  }
-  costEngine.setPricingOverride(model, pricing);
-  res.json({ status: 'updated', model, pricing });
-});
-
 systemRouter.get('/system/config', (_req, res) => {
   res.json(publicConfig());
 });

@@ -600,3 +600,86 @@ describe('A harness that fails to log in', () => {
     expect(board.data.goal.waitingReason).toBeUndefined();
   });
 });
+
+describe('Limits on a turn', () => {
+  const oneTask = { tasks: [{ title: 'Anything', description: 'a', acceptance: ['a'], fileScope: ['a.txt'] }] };
+  const untilAborted = (req: TurnRequest) => new Promise<TurnResult>(done => {
+    const end = () => done({ ok: false, text: '', error: 'The turn was cancelled' });
+    if (req.signal!.aborted) end(); else req.signal!.addEventListener('abort', end, { once: true });
+  });
+
+  it('ends one that goes silent, or only retries, but not one that is long', async () => {
+    const usual = scheduler.silenceLimitMs;
+    scheduler.silenceLimitMs = 300;
+    try {
+      const session = await createSession(makeRepo(oneTask), [{ agentId: 'claude', model: 'opus' }], { reviewMode: 'fast' });
+      const board = boardStore.get(session.id);
+      let turns = 0;
+      runWith(async (peer, req, t) => {
+        turns++;
+        if (turns === 1) {
+          await t('card_claim', { cardId: board.cards()[0].id });
+          const retrying = setInterval(() => req.onActivity!({ text: 'The model does not answer', problem: true }), 20);
+          return untilAborted(req).finally(() => clearInterval(retrying));
+        }
+        // Three times the limit, with signs of life.
+        if (turns === 2) for (let i = 0; i < 45; i++) { req.onActivity!({}); await new Promise(r => setTimeout(r, 20)); }
+        expect(req.signal!.aborted).toBe(false);
+        return diligent(peer, req, t);
+      });
+      await request(app).post(`/api/v1/sessions/${session.id}/goal`).send({ goal: 'docs/spec.md' });
+      await until(() => board.data.goal.status === 'completed', 'goal completed');
+      const [first, second] = scheduler.recentTurns(session.id);
+      expect(first.outcome).toBe('timeout');
+      expect(first.summary).toContain('no sign of life');
+      expect(second.outcome).toBe('ok');
+      expect(board.cards()[0].bounces).toBe(1);
+    } finally {
+      scheduler.silenceLimitMs = usual;
+    }
+  });
+
+  it('ends the turn of a worker that is taken off the team, and gives its card to another', async () => {
+    const session = await createSession(makeRepo(oneTask), TWO_CLAUDES, { reviewMode: 'fast' });
+    const board = boardStore.get(session.id);
+    let stopped = '';
+    runWith(async (peer, req, t) => {
+      if (!stopped && board.cards()[0].state === 'ready') {
+        stopped = peer.id;
+        await t('card_claim', { cardId: board.cards()[0].id });
+        return untilAborted(req);
+      }
+      return diligent(peer, req, t);
+    });
+    await request(app).post(`/api/v1/sessions/${session.id}/goal`).send({ goal: 'docs/spec.md' });
+    await until(() => board.cards()[0].state === 'claimed', 'card claimed');
+    const other = Object.entries<any>(session.agents).find(([id]) => id !== stopped)!;
+    const res = await request(app).put(`/api/v1/sessions/${session.id}/agents`).send({ agents: [{ ...other[1].config, workerId: other[0] }] });
+    expect(res.status).toBe(200);
+    expect(scheduler.runningTurns(session.id).some(t => t.peer === stopped)).toBe(false);
+    await until(() => board.data.goal.status === 'completed', 'goal completed');
+    expect(board.cards()[0].author).toBe(other[0]);
+    expect(board.cards()[0].bounces).toBe(0);
+  });
+
+  it('refuses a text that is too long instead of cutting it', async () => {
+    const session = await createSession(makeRepo(oneTask), [{ agentId: 'claude', model: 'opus' }], { reviewMode: 'fast' });
+    const board = boardStore.get(session.id);
+    const refused: any[] = [];
+    runWith(async (peer, req, t) => {
+      const card = board.cards()[0];
+      if (card.state === 'ready') {
+        await t('card_claim', { cardId: card.id });
+        refused.push(await t('card_submit', { cardId: card.id, summary: 'x'.repeat(601) }));
+        refused.push(await t('card_note', { cardId: card.id, text: 'x'.repeat(2001) }));
+        expect(card.state).toBe('claimed');
+        expect(card.thread).toEqual([]);
+      }
+      return diligent(peer, req, t);
+    });
+    await request(app).post(`/api/v1/sessions/${session.id}/goal`).send({ goal: 'docs/spec.md' });
+    await until(() => board.data.goal.status === 'completed', 'goal completed');
+    expect(refused.map(r => r.isError)).toEqual([true, true]);
+    expect(refused[0].message).toContain('may have 600');
+  });
+});

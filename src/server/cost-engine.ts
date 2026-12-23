@@ -1,6 +1,10 @@
 import { EventEmitter } from 'node:events';
 import { AgentId, AgentMetrics, CostBreakdown, SessionCostSummary, TokenUsage } from '../shared/types.ts';
-import { calculateCost, DEFAULT_MODEL_PRICING, formatUsd, ModelPricing } from '../shared/pricing.ts';
+
+/** Small amounts keep more digits, so they do not read as nothing. */
+export function formatUsd(amount: number): string {
+  return `$${amount.toFixed(amount > 0 && amount < 0.01 ? 4 : 2)}`;
+}
 
 export interface TurnCostRecord {
   sessionId: string;
@@ -13,7 +17,6 @@ export interface TurnCostRecord {
 }
 
 export class CostEngine extends EventEmitter {
-  private pricingOverrides: Map<string, ModelPricing> = new Map();
   // sessionId -> agentId -> AgentMetrics
   private sessionAgentMetrics: Map<string, Map<string, AgentMetrics>> = new Map();
   // sessionId -> taskId -> costUsd
@@ -25,14 +28,16 @@ export class CostEngine extends EventEmitter {
     super();
   }
 
+  /** `costUsd` is what the CLI itself reports. Smith keeps no prices: they change faster than it does. */
   recordTurn(
     sessionId: string,
     agentId: AgentId,
     model: string,
     usage: TokenUsage,
+    costUsd = 0,
     taskId?: string
   ): CostBreakdown {
-    const cost = calculateCost(model, usage, Object.fromEntries(this.pricingOverrides));
+    const cost: CostBreakdown = { currency: 'USD', totalCostUsd: costUsd, formattedTotal: formatUsd(costUsd) };
 
     // Initialize session maps
     if (!this.sessionAgentMetrics.has(sessionId)) {
@@ -45,7 +50,7 @@ export class CostEngine extends EventEmitter {
         agentId,
         model,
         usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0, reasoningTokens: 0, totalTokens: 0 },
-        cost: { currency: 'USD', inputCostUsd: 0, outputCostUsd: 0, cachedCostUsd: 0, totalCostUsd: 0, formattedTotal: '$0.00' },
+        cost: { currency: 'USD', totalCostUsd: 0, formattedTotal: '$0.00' },
         turnCount: 0,
         startTime: Date.now(),
         lastActiveTime: Date.now()
@@ -64,20 +69,8 @@ export class CostEngine extends EventEmitter {
     metrics.usage.reasoningTokens += (usage.reasoningTokens || 0);
     metrics.usage.totalTokens += usage.totalTokens;
 
-    // Accumulate this turn's cost. Re-pricing the cumulative usage at the current model's
-    // rate would retroactively re-bill every earlier turn whenever the model is switched.
-    const inputCostUsd = Number((metrics.cost.inputCostUsd + cost.inputCostUsd).toFixed(6));
-    const outputCostUsd = Number((metrics.cost.outputCostUsd + cost.outputCostUsd).toFixed(6));
-    const cachedCostUsd = Number((metrics.cost.cachedCostUsd + cost.cachedCostUsd).toFixed(6));
-    const total = inputCostUsd + outputCostUsd + cachedCostUsd;
-    metrics.cost = {
-      currency: 'USD',
-      inputCostUsd,
-      outputCostUsd,
-      cachedCostUsd,
-      totalCostUsd: Number(total.toFixed(4)),
-      formattedTotal: formatUsd(total)
-    };
+    const total = Number((metrics.cost.totalCostUsd + costUsd).toFixed(6));
+    metrics.cost = { currency: 'USD', totalCostUsd: total, formattedTotal: formatUsd(total) };
 
     // Accumulate task cost if applicable
     if (taskId) {
@@ -86,7 +79,7 @@ export class CostEngine extends EventEmitter {
       }
       const taskMap = this.sessionTaskCosts.get(sessionId)!;
       const currentTaskCost = taskMap.get(taskId) || 0;
-      taskMap.set(taskId, Number((currentTaskCost + cost.totalCostUsd).toFixed(4)));
+      taskMap.set(taskId, Number((currentTaskCost + costUsd).toFixed(6)));
     }
 
     const record: TurnCostRecord = {
@@ -154,17 +147,6 @@ export class CostEngine extends EventEmitter {
 
   getAgentMetrics(sessionId: string, agentId: AgentId): AgentMetrics | undefined {
     return this.sessionAgentMetrics.get(sessionId)?.get(agentId);
-  }
-
-  getPricing(): Record<string, ModelPricing> {
-    return {
-      ...DEFAULT_MODEL_PRICING,
-      ...Object.fromEntries(this.pricingOverrides)
-    };
-  }
-
-  setPricingOverride(model: string, pricing: ModelPricing) {
-    this.pricingOverrides.set(model.toLowerCase().trim(), pricing);
   }
 }
 

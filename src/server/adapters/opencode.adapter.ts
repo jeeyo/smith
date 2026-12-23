@@ -58,7 +58,7 @@ export class OpencodeAdapter implements AgentAdapter {
     let failure = '';
     const res = await runCli(binary, ['run', ...flags, '--format', 'json', '--model', request.model, request.prompt], {
       cwd: request.cwd,
-      timeoutMs: request.timeoutMs,
+      timeoutMs: 0,
       env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(inlineConfig) },
       signal: request.signal,
       onLine: onEvents(event => {

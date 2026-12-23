@@ -32,7 +32,6 @@ Non-goals: a lead agent, voting, long-lived agent processes, and memory across s
 | Harness | The agent CLI a peer runs on. |
 | Tier | How capable a peer's model is, from 1 to 3. |
 | Turn | One run of a peer's CLI, with one reason for waking. |
-| Lease | A peer's time-limited ownership of a card. |
 | Bounce | A card's return to the board without being finished. |
 
 ## 4. The board
@@ -50,7 +49,7 @@ stateDiagram-v2
     blocked --> ready: unblocked
     ready --> claimed: claim
     claimed --> in_review: submit
-    claimed --> ready: release, lease expired, turn failed
+    claimed --> ready: release, turn failed, no progress
     claimed --> blocked: block
     in_review --> done: passed and merged
     in_review --> ready: rejected
@@ -82,7 +81,7 @@ The server enforces these on every change. They are all the coordination there i
 5. **Scope on submit.** Changes outside the card's scope are refused. The peer undoes them or asks for a wider scope.
 6. **Review by someone else.** Never by the card's author.
 7. **Delegation.** `card_delegate` is an offer: the card is reserved for the named peer for ten minutes, then free to all. It cannot go back to someone who already passed it on.
-8. **Leases expire.** The card returns to the board as a bounce.
+8. **Nobody sits on a card.** It returns when its holder fails, makes no progress, cannot run or leaves the team. Time alone never takes it away, so a pause or a restart costs nothing.
 9. **Acceptance is required** for every card.
 10. **The spec is read-only.** A peer that thinks it is wrong uses `ask_user`.
 11. **No second attempt while others are free.** A peer cannot take back a card it failed while another could take it.
@@ -106,7 +105,7 @@ Each turn has its own token, so a peer cannot act as another.
 
 On every board change, turn end and timer tick:
 
-1. Return expired leases and let removed peers rejoin when it is time.
+1. Return the cards of peers that cannot run, and let removed peers rejoin when it is time.
 2. Give a turn to each idle peer the user has written to.
 3. Wake each other idle peer, in rotating order, for the first of: a proposal to answer, a claimed card to continue, a card it may claim.
 4. If nothing moves: create the verify card when all cards are finished; otherwise ask the user, wait or pause, with the reason.
@@ -136,7 +135,7 @@ Replanning is not a special mode. It follows from the ordinary tools and four tr
 
 | Trigger | What the board does |
 |---|---|
-| A turn fails or a lease expires | The card returns, with the failure on its thread. |
+| A turn fails | The card returns, with the failure on its thread. |
 | A review is rejected | The card returns with the findings. |
 | A merge conflicts | A `merge-conflict` card is created. |
 | A peer finds the plan wrong | Nothing, until the peer changes it. |
@@ -161,18 +160,20 @@ Example: `claude-2` works on "route guards" and finds a field missing in the fin
 
 ## 11. Limits
 
-| Limit | Default | When reached |
+| Limit | Value | When reached |
 |---|---|---|
 | Cards per peer | 1 | Claim refused |
-| Lease | 20 minutes, renewed by each turn | Card returns |
-| Length of a turn | 15 minutes | Turn is ended |
+| Silence during a turn | 30 minutes | Turn fails |
 | Bounces per card | 3 | User is asked |
 | Delegations per card | 2 | Refused |
-| Plan edits per goal | 40 | Goal pauses |
+| Plan edits per goal, after the first plan | 40 | Goal pauses |
 | Turns in a row without a file change | 3 | Card returns |
 | Wait of a ready card while peers are idle | 30 minutes | User is asked |
+| Summary; other texts of a peer | 600; 2,000 characters | Refused, so the peer shortens it |
 
-The numbers are starting guesses. There is deliberately no limit on the number of turns.
+These are guards against loops, which an agent cannot notice from inside one, so they are fixed in the code (`LIMITS` in `src/shared/board.ts`, and `scheduler.ts`). Whatever needs judgement about the work is left to the peers: how long a turn takes, how many turns a goal needs, how large the first plan is. Failing to reach the model, over and over, is not a sign of life.
+
+Only the size from which Normal mode reviews a card can be changed, per session through the API. An author can ask for a review but not avoid one.
 
 ## 12. Starting from a spec
 

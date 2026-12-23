@@ -61,13 +61,12 @@ export class ClaudeAdapter implements AgentAdapter {
     try {
       const res = await runCli(this.getBinaryPath(), args, {
         cwd: request.cwd,
-        timeoutMs: request.timeoutMs,
+        timeoutMs: 0,
         signal: request.signal,
         input: request.prompt,
         onLine: onEvents(event => this.follow(event, request))
       });
       if (res.aborted) return { ok: false, text: '', error: 'The turn was cancelled' };
-      if (res.timedOut) return { ok: false, text: '', timedOut: true, error: `Claude Code turn timed out after ${Math.round(request.timeoutMs / 1000)}s` };
       if (res.spawnError) return { ok: false, text: '', error: res.spawnError };
       return this.parse(res.code, res.stdout, res.stderr);
     } finally {

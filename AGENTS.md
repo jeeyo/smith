@@ -45,6 +45,7 @@ Smith is a desktop app in which a leaderless team of coding agents works on a go
 - A new or changed REST route also belongs in `openapi.ts`, and in `smith-tools.ts` if MCP clients should have it.
 - `node-pty` is native and cannot be bundled. `scripts/copy-native.mjs` copies it into `dist-server`.
 - The app version is read from `package.json` through `version.ts`. Do not hard-code it.
+- Limits that stop loops are constants (`LIMITS` in `src/shared/board.ts`), not settings. Leave decisions about the work itself to the agents.
 - UI colours each carry one meaning (`tailwind.config.js`). Reuse them; corners are at most 4 px.
 - Code comments and validation tests cite sections of `peer-board.md` by number. Keep the numbers, or update the citations.
 - `docs/images` is made by `scripts/screenshots.ts` from the demo server. Do not edit the images by hand.

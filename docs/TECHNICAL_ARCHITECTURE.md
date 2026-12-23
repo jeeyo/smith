@@ -64,7 +64,8 @@ Everything is under `~/.smith`, or `SMITH_STORAGE_DIR`. Tests use a temporary fo
 
 - `probeHealth` only asks for the version, so it spends no usage.
 - Usage limits and missing logins are recognised by matching text (`adapters/shared.ts`).
-- What a CLI prints becomes `turn:activity` events (`adapters/activity.ts`). The client decides from their age whether a turn looks stuck.
+- What a CLI prints becomes `turn:activity` events (`adapters/activity.ts`). The client decides from their age whether a turn looks stuck, and the scheduler ends a turn that stays silent. Adapters set no time limit.
+- Costs are what the CLI reports (`cost-engine.ts`). Smith keeps no price list.
 
 ## Skills and MCP servers
 

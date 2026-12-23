@@ -127,7 +127,7 @@ else console.log(JSON.stringify({ args: process.argv.slice(2), config: JSON.pars
     try {
       const adapter = new OpencodeAdapter();
       const results = await Promise.all(['first', 'second'].map(token => adapter.runTurn({
-        cwd: dir, model: 'agoda/glm-5.2', prompt: 'Use the board.', timeoutMs: 3000,
+        cwd: dir, model: 'agoda/glm-5.2', prompt: 'Use the board.',
         mcp: { url: 'http://127.0.0.1:4100/mcp', token }
       })));
       for (const [index, result] of results.entries()) {
@@ -156,7 +156,7 @@ console.log(JSON.stringify({args: process.argv.slice(2), token: process.env.SMIT
     config.agentBinaries.codex = binary;
     try {
       const result = await new CodexAdapter().runTurn({
-        cwd: dir, model: 'gpt-6.1-sol', prompt: 'Review.', timeoutMs: 3000,
+        cwd: dir, model: 'gpt-6.1-sol', prompt: 'Review.',
         mcp: { url: 'http://127.0.0.1:4100/mcp', token: 'test-board-token' }
       });
       expect(result.ok).toBe(true);
@@ -200,7 +200,7 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false
   it('attaches the board through a per-turn plugin and keeps secrets out of arguments and files', async () => {
     await withFake(async dir => {
       const result = await new CursorAdapter().runTurn({
-        cwd: dir, model: 'auto', prompt: '-starts with a dash', timeoutMs: 5000,
+        cwd: dir, model: 'auto', prompt: '-starts with a dash',
         mcp: { url: 'http://127.0.0.1:4100/mcp', token: 'test-board-token' },
         extraMcpServers: [
           { id: 'remote', transport: 'http', command: '', args: [], url: 'http://127.0.0.1:4100/proxy', headers: { 'X-Test': 'private-header' } },
@@ -226,7 +226,7 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false
   it('gives concurrent turns their own board credentials', async () => {
     await withFake(async dir => {
       const results = await Promise.all(['first', 'second'].map(token => new CursorAdapter().runTurn({
-        cwd: dir, model: 'auto', prompt: 'Use the board.', timeoutMs: 5000, mcp: { url: 'http://127.0.0.1:4100/mcp', token }
+        cwd: dir, model: 'auto', prompt: 'Use the board.', mcp: { url: 'http://127.0.0.1:4100/mcp', token }
       })));
       expect(results.map(r => JSON.parse(r.text).resolved.mcpServers.board.headers.Authorization)).toEqual(['Bearer first', 'Bearer second']);
     });
@@ -250,7 +250,7 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false
     await withFake(async dir => {
       process.env.FAKE_FAIL = '1';
       try {
-        const result = await new CursorAdapter().runTurn({ cwd: dir, model: 'auto', prompt: 'x', timeoutMs: 5000, mcp: { url: 'http://127.0.0.1:4100/mcp', token: 't' } });
+        const result = await new CursorAdapter().runTurn({ cwd: dir, model: 'auto', prompt: 'x', mcp: { url: 'http://127.0.0.1:4100/mcp', token: 't' } });
         expect(result.ok).toBe(false);
         expect(result.notLoggedIn).toBe(true);
       } finally { delete process.env.FAKE_FAIL; }
@@ -271,7 +271,7 @@ console.log(JSON.stringify({ args, config: configIndex >= 0 ? JSON.parse(fs.read
 `, { mode: 0o700 });
     const previous = { ...config.agentBinaries };
     config.agentBinaries = { claude: binary, codex: binary, opencode: binary };
-    const turn = { cwd: dir, model: 'test', prompt: 'Use the tools.', timeoutMs: 5000, mcp: { token: 't', url: 'http://127.0.0.1:4100/mcp/board' }, extraMcpServers: [{ id: 'smith', transport: 'http' as const, command: '', args: [], url: 'http://127.0.0.1:4100/mcp' }, { id: 'remote', transport: 'http' as const, command: '', args: [], url: 'http://127.0.0.1:4100/proxy', headers: { 'X-Test': 'private-test-value' } }] };
+    const turn = { cwd: dir, model: 'test', prompt: 'Use the tools.', mcp: { token: 't', url: 'http://127.0.0.1:4100/mcp/board' }, extraMcpServers: [{ id: 'smith', transport: 'http' as const, command: '', args: [], url: 'http://127.0.0.1:4100/mcp' }, { id: 'remote', transport: 'http' as const, command: '', args: [], url: 'http://127.0.0.1:4100/proxy', headers: { 'X-Test': 'private-test-value' } }] };
     try {
       const claude = JSON.parse((await new ClaudeAdapter().runTurn(turn)).text);
       expect(claude.config.mcpServers.smith.headers).toEqual({}); expect(claude.config.mcpServers.remote.type).toBe('http');

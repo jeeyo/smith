@@ -21,12 +21,13 @@ describe('App configuration', () => {
       .put('/api/v1/system/config')
       .send({
         agentBinaries: { claude: '/custom/claude', antigravity: '/custom/agy' },
-        app: { currency: 'USD', budgetAlertThreshold: 50 }
+        app: { defaultRepoPath: '/code', budgetAlertThreshold: 50 }
       });
     expect(res.status).toBe(200);
     expect(res.body.config.agentBinaries.claude).toBe('/custom/claude');
     expect(res.body.config.agentBinaries.antigravity).toBeUndefined();
-    expect(res.body.config.app.budgetAlertThreshold).toBe(50);
+    expect(res.body.config.app.defaultRepoPath).toBe('/code');
+    expect(res.body.config.app.budgetAlertThreshold).toBeUndefined();
   });
 
   it('verifies binary paths on disk', async () => {

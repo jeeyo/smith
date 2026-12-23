@@ -30,6 +30,8 @@ import { GoalChatMessage, Session } from '../shared/types.ts';
 /** How often a removed peer with no known reset time is let back in to try again. */
 const REJOIN_RECHECK_MS = 10 * 60_000;
 const TICK_INTERVAL_MS = 30_000;
+/** A turn may take as long as it needs, but one that gives no sign of life for this long is ended. */
+const SILENCE_LIMIT_MS = 30 * 60_000;
 /** A turn whose activity reads the same is announced again this often, as a sign of life. */
 const ACTIVITY_INTERVAL_MS = 5000;
 /** Turns in a row a peer may end without touching the board before its card is taken away. */
@@ -71,6 +73,8 @@ interface RunningTurn {
   /** It has claimed a card, so the one suggested to it is free for others. */
   claimed?: boolean;
   abort: AbortController;
+  /** How long the CLI has given no sign of life. */
+  silentMs: number;
 }
 
 export class Scheduler extends EventEmitter {
@@ -96,6 +100,9 @@ export class Scheduler extends EventEmitter {
 
   /** Replaced in tests to run scripted peers instead of real CLIs. */
   turnRunner: TurnRunner = (peer, request) => getAgentAdapter(peer.harness).runTurn(request);
+
+  /** Shortened in tests. */
+  silenceLimitMs = SILENCE_LIMIT_MS;
 
   /** Where turns reach the board. Set once the HTTP server is listening. */
   mcpUrl = `http://127.0.0.1:${config.port}/mcp/board`;
@@ -173,6 +180,20 @@ export class Scheduler extends EventEmitter {
   /** True while any turn of the session is in flight. */
   isBusy(sessionId: string): boolean {
     return (this.running.get(sessionId)?.size || 0) > 0;
+  }
+
+  /** Ends the turns of workers the user took off the team; others may take their cards at once. */
+  dismissRemoved(sessionId: string) {
+    const running = this.running.get(sessionId);
+    const peers = boardStore.get(sessionId).data.peers;
+    for (const [peerId, turn] of running || []) {
+      if (peers[peerId]) continue;
+      turn.abort.abort();
+      running!.delete(peerId);
+      Object.assign(turn.record, { endedAt: Date.now(), activity: undefined, outcome: 'failed', summary: `@${peerId} was taken off the team.` });
+      this.history.add(turn.record);
+      this.emit('turn:ended', turn.record);
+    }
   }
 
   /** Drops a deleted session, stopping its turns so they cannot write to its board again. */
@@ -321,7 +342,6 @@ export class Scheduler extends EventEmitter {
         const problem = busy.has(peer.id) ? undefined : this.problem(sessionId, peer);
         if (problem) board.standDown(peer.id, problem);
       }
-      board.expireLeases(busy);
       for (const peer of board.peersDueToRejoin(REJOIN_RECHECK_MS)) {
         board.rejoin(peer.id);
       }
@@ -475,7 +495,8 @@ export class Scheduler extends EventEmitter {
       messages: reason.kind === 'message' ? reason.messages : undefined,
       planning: reason.kind === 'planning' ? { round: reason.round, revision: reason.revision } : undefined,
       toolCalls: 0,
-      abort: new AbortController()
+      abort: new AbortController(),
+      silentMs: 0
     };
     this.running.get(session.id)!.set(peer.id, turn);
     this.emit('turn:started', record);
@@ -483,6 +504,15 @@ export class Scheduler extends EventEmitter {
     const token = issueTurnToken({ sessionId: session.id, peerId: peer.id });
     // Only a turn on a card the peer already holds can show whether the card moved.
     const watched = reason.kind === 'continue' || reason.kind === 'proposal' ? card : undefined;
+
+    // Counted in steps rather than by the clock, so a computer that slept does not end the turn.
+    const silence = new AbortController();
+    const step = this.silenceLimitMs / 60;
+    const watch = setInterval(() => {
+      turn.silentMs += step;
+      if (turn.silentMs >= this.silenceLimitMs) silence.abort();
+    }, step);
+    watch.unref?.();
 
     const run = async (): Promise<TurnResult> => {
       // The session may be deleted, or Smith quit, while a turn is being prepared.
@@ -496,8 +526,7 @@ export class Scheduler extends EventEmitter {
         cwd,
         model: peer.model,
         mcp: { url: this.mcpUrl, token },
-        timeoutMs: board.data.limits.turnTimeoutMs,
-        signal: turn.abort.signal,
+        signal: AbortSignal.any([turn.abort.signal, silence.signal]),
         onActivity: activity => this.noteActivity(turn, activity),
         off: session.customizations.off?.[peer.harness],
         // Skills and servers added in Smith are resolved per worker: targets and ${WORKDIR} differ.
@@ -513,7 +542,11 @@ export class Scheduler extends EventEmitter {
         return run();
       })
       .catch((err): TurnResult => ({ ok: false, text: '', error: err?.message || String(err) }))
-      .then(async result => {
+      .then(async ended => {
+        clearInterval(watch);
+        const result: TurnResult = silence.signal.aborted && !ended.ok
+          ? { ...ended, usageLimit: undefined, notLoggedIn: undefined, timedOut: true, error: `The CLI gave no sign of life for ${Math.round(this.silenceLimitMs / 60_000)} minutes, so its turn was ended.` }
+          : ended;
         const after = watched && before !== undefined ? await progressMark(board.data.cards[watched.id]).catch(() => undefined) : undefined;
         const holds = (id: string) => !turn.abort.signal.aborted && board.data.cards[id]?.owner === peer.id && board.data.cards[id].state === 'claimed';
         const changes = await turnChanges.end(session.id, peer.id, holds);
@@ -530,6 +563,8 @@ export class Scheduler extends EventEmitter {
   private noteActivity(turn: RunningTurn, { text, problem }: { text?: string; problem?: boolean }) {
     const { record } = turn;
     if (turn.abort.signal.aborted || record.endedAt) return;
+    // Trying in vain to reach the model is output, but no progress.
+    if (!problem) turn.silentMs = 0;
     const before = record.activity;
     // Output without words after a problem means that it is over.
     const next = text ?? (before?.problem ? 'Thinking' : before?.text);
@@ -612,7 +647,7 @@ export class Scheduler extends EventEmitter {
 
     if (result.ok) this.outages.delete(this.outageKey(session.id, peer));
     if (result.usage) {
-      costEngine.recordTurn(session.id, peer.id, peer.model, result.usage, record.cardId);
+      costEngine.recordTurn(session.id, peer.id, peer.model, result.usage, result.costUsd, record.cardId);
     }
 
     const silentKey = `${session.id}:${peer.id}`;
@@ -640,7 +675,7 @@ export class Scheduler extends EventEmitter {
       // A conversation that went wrong is reported in the chat, not held against a card.
     } else if (!result.ok) {
       board.turnFailed(peer.id, result.error || 'The turn failed');
-      // A timeout says the turn was slow, not that the CLI is broken for every peer using it.
+      // Silence says that this turn hung, not that the CLI is broken for every peer using it.
       if (turn.toolCalls === 0 && !result.timedOut) {
         // A rejected CLI invocation cannot fail a card it never claimed, so without this the
         // same worker would be started again at once, without end.

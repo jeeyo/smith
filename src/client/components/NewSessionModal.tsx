@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X, Plus, Trash2, Users, ShieldCheck, Sliders } from 'lucide-react';
 import { AgentHealthStatus, CliOff, DiscoveredModel, SessionCreateInput, TeamPreset } from '../../shared/types.ts';
-import { HarnessId, ReviewMode, Tier } from '../../shared/board.ts';
+import { HarnessId, ReviewMode, suggestTier, Tier } from '../../shared/board.ts';
 import { missingPicks, offExcept, picksFrom } from '../../shared/team-presets.ts';
 import { CliToolPicker, useCliTools } from './CliToolPicker.tsx';
 import { TeamPicker } from './TeamPicker.tsx';
@@ -36,14 +36,6 @@ export const REVIEW_MODES: Array<{ id: ReviewMode; label: string; hint: string }
   { id: 'normal', label: 'Normal', hint: 'Larger or riskier cards are reviewed by another worker.' },
   { id: 'thorough', label: 'Thorough', hint: 'Every card is reviewed by another worker.' }
 ];
-
-/** Mirrors the server's suggestion so the form shows the tier a worker will get. */
-export function suggestTier(model: string): Tier {
-  const m = (model || '').toLowerCase();
-  if (/haiku|mini|nano|lite|flash|small|ollama|local|qwen|deepseek|llama/.test(m)) return 1;
-  if (/opus|fable|mythos|ultra|\bo1\b|\bo3\b|pro\b|gpt-5|gpt-6/.test(m)) return 3;
-  return 2;
-}
 
 let slotCounter = 0;
 const newKey = () => `w-${++slotCounter}`;

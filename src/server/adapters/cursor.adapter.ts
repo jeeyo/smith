@@ -48,7 +48,7 @@ export class CursorAdapter implements AgentAdapter {
       ];
       const res = await runCli(this.getBinaryPath(), args, {
         cwd: request.cwd,
-        timeoutMs: request.timeoutMs,
+        timeoutMs: 0,
         env,
         signal: request.signal,
         onLine: onEvents(event => {

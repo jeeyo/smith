@@ -92,7 +92,7 @@ boardRouter.post('/sessions/:id/board/reviews/waive', (req, res) => {
   res.json({ status: 'waived', reviews: waived });
 });
 
-/** Review mode and limits. A new review mode applies to cards submitted from now on. */
+/** Review mode, and from what size Normal mode reviews a card. Both apply to cards submitted from now on. */
 boardRouter.put('/sessions/:id/board/settings', (req, res) => {
   const session = getSession(req.params.id);
   if (!session) return res.status(404).json({ error: 'Session not found' });
@@ -100,10 +100,18 @@ boardRouter.put('/sessions/:id/board/settings', (req, res) => {
   const { reviewMode, limits } = req.body || {};
   if (reviewMode !== undefined) {
     if (!['fast', 'normal', 'thorough'].includes(reviewMode)) return res.status(400).json({ error: 'reviewMode must be fast, normal or thorough' });
+  }
+  if (limits && typeof limits === 'object') {
+    try {
+      board.setReviewLimits(limits);
+    } catch (err: any) {
+      return res.status(400).json({ error: err.message, code: err.code });
+    }
+  }
+  if (reviewMode !== undefined) {
     board.setReviewMode(reviewMode as ReviewMode);
     session.reviewMode = reviewMode;
     sessionStore.save(session);
   }
-  if (limits && typeof limits === 'object') board.setLimits(limits);
-  res.json({ status: 'saved', reviewMode: board.data.reviewMode, limits: board.data.limits });
+  res.json({ status: 'saved', reviewMode: board.data.reviewMode, limits: board.reviewLimits() });
 });
