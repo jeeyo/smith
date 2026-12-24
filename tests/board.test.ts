@@ -562,7 +562,7 @@ describe('Board', () => {
     const [a] = start(board, [task('A')]);
     for (let i = 0; i < 3; i++) {
       board.claim(i % 2 ? 'b' : 'a', a.id);
-      board.unclaim(a.id, 'worktree path is taken');
+      board.unclaim(a.owner!, a.id, 'worktree path is taken');
     }
     expect(board.card(a.id).state).toBe('needs_user');
 

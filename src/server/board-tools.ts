@@ -200,12 +200,15 @@ export const BOARD_TOOLS: ToolDefinition[] = [
   }
 ];
 
-/** Serialises merges into one session's branch; two merges cannot run in the same worktree at once. */
-const mergeQueues: Map<string, Promise<unknown>> = new Map();
-function inSessionQueue<T>(sessionId: string, work: () => Promise<T>): Promise<T> {
-  const previous = mergeQueues.get(sessionId) || Promise.resolve();
+/**
+ * Runs work on one worktree in turn: merges into a session's branch, by session id, and the
+ * preparation of a card's directory, by session id and branch. Two at once would break each other.
+ */
+const queues: Map<string, Promise<unknown>> = new Map();
+function inQueue<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const previous = queues.get(key) || Promise.resolve();
   const next = previous.catch(() => {}).then(work);
-  mergeQueues.set(sessionId, next);
+  queues.set(key, next);
   return next;
 }
 
@@ -400,13 +403,24 @@ export class BoardTools {
     const card = board.claim(peerId, cardId);
     const managed = await this.isManaged(session);
     let extra: Record<string, unknown> = {};
+    // Preparing a directory takes a while. Meanwhile the peer may have been taken off the team
+    // and the card claimed by another.
+    const stillHeld = () => {
+      const { owner, state } = board.card(card.id);
+      if (owner !== peerId || state !== 'claimed') throw new BoardError('bad_state', `${card.id} is no longer yours.`);
+    };
 
     try {
       if (card.kind === 'work' && managed) {
         const branch = card.branch || cardBranchName(session, card);
-        const dir = await worktreeManager.createCardWorktree(session.repoPath, branch, session.worktree.branch);
-        const conflicts = await worktreeManager.updateCardWorktree(dir, session.worktree.branch, `${card.id}: unfinished work`);
-        board.setWorkspace(card.id, branch, dir);
+        const conflicts = await inQueue(`${session.id}:${branch}`, async () => {
+          stillHeld();
+          const dir = await worktreeManager.createCardWorktree(session.repoPath, branch, session.worktree.branch);
+          const files = await worktreeManager.updateCardWorktree(dir, session.worktree.branch, `${card.id}: unfinished work`);
+          stillHeld();
+          board.setWorkspace(card.id, branch, dir);
+          return files;
+        });
         if (conflicts.length > 0) {
           extra = {
             conflicts,
@@ -416,9 +430,13 @@ export class BoardTools {
       } else if (card.kind === 'merge-conflict' && managed && card.targetId) {
         const target = board.card(card.targetId);
         const branch = target.branch || cardBranchName(session, target);
-        const dir = await worktreeManager.createCardWorktree(session.repoPath, branch, session.worktree.branch);
-        await worktreeManager.startConflictResolution(dir, session.worktree.branch);
-        board.setWorkspace(card.id, branch, dir);
+        await inQueue(`${session.id}:${branch}`, async () => {
+          stillHeld();
+          const dir = await worktreeManager.createCardWorktree(session.repoPath, branch, session.worktree.branch);
+          await worktreeManager.startConflictResolution(dir, session.worktree.branch);
+          stillHeld();
+          board.setWorkspace(card.id, branch, dir);
+        });
       } else if (card.kind === 'review' && card.targetId) {
         const target = board.card(card.targetId);
         const dir = target.worktreePath && fs.existsSync(target.worktreePath) ? target.worktreePath : session.worktree.path;
@@ -432,7 +450,7 @@ export class BoardTools {
         board.setWorkspace(card.id, undefined, session.worktree.path);
       }
     } catch (err: any) {
-      board.unclaim(card.id, `Could not prepare a workspace for @${peerId}: ${err.message}`);
+      board.unclaim(peerId, card.id, `Could not prepare a workspace for @${peerId}: ${err.message}`);
       throw new BoardError('bad_state', `Could not prepare a workspace for ${cardId}: ${err.message}`);
     }
 
@@ -520,7 +538,7 @@ export class BoardTools {
   private merge(board: Board, session: Session, cardId: string): Promise<Record<string, unknown>> {
     const key = `${session.id}:${cardId}`;
     this.merging.add(key);
-    return inSessionQueue(session.id, async () => {
+    return inQueue(session.id, async () => {
       const card = board.card(cardId);
       if (card.state !== 'in_review') return { outcome: card.state };
       try {

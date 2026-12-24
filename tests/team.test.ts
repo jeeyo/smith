@@ -9,6 +9,7 @@ import { scheduler } from '../src/server/scheduler.ts';
 import { boardStore } from '../src/server/board-store.ts';
 import { sessionChat } from '../src/server/session-chat.ts';
 import { agentHealthEngine } from '../src/server/agent-health.ts';
+import { worktreeManager } from '../src/server/worktree-manager.ts';
 import { TurnRequest, TurnResult } from '../src/server/adapters/index.ts';
 import { Peer } from '../src/shared/board.ts';
 
@@ -671,6 +672,43 @@ describe('Limits on a turn', () => {
     await until(() => board.data.goal.status === 'completed', 'goal completed');
     expect(board.cards()[0].author).toBe(other[0]);
     expect(board.cards()[0].bounces).toBe(0);
+  });
+
+  it('does not hold a claim that failed late against the worker who has the card by then', async () => {
+    const session = await createSession(makeRepo(oneTask), TWO_CLAUDES, { reviewMode: 'fast' });
+    const board = boardStore.get(session.id);
+    const card = () => board.cards()[0];
+    const create = worktreeManager.createCardWorktree;
+    let first = '';
+    let running = 0;
+    let most = 0;
+    // The first claim is still preparing its directory when the card goes to the other worker, and then fails.
+    worktreeManager.createCardWorktree = async (...args) => {
+      most = Math.max(most, ++running);
+      try {
+        if (!first) {
+          first = card().owner!;
+          await until(() => !!card().owner && card().owner !== first, 'the other worker to claim the card');
+          await new Promise(r => setTimeout(r, 50));
+          throw new Error('git was too late');
+        }
+        return await create.apply(worktreeManager, args);
+      } finally {
+        running--;
+      }
+    };
+    try {
+      runWith(diligent);
+      await request(app).post(`/api/v1/sessions/${session.id}/goal`).send({ goal: 'docs/spec.md' });
+      await until(() => !!first, 'the first claim');
+      const other = Object.entries<any>(session.agents).find(([id]) => id !== first)!;
+      await request(app).put(`/api/v1/sessions/${session.id}/agents`).send({ agents: [{ ...other[1].config, workerId: other[0] }] });
+      await until(() => board.data.goal.status === 'completed', 'goal completed');
+      expect(card()).toMatchObject({ author: other[0], bounces: 0, failedBy: [] });
+      expect(most).toBe(1);
+    } finally {
+      worktreeManager.createCardWorktree = create;
+    }
   });
 
   describe('that the user cancels', () => {

@@ -1538,10 +1538,13 @@ export class Board {
     this.record('board', 'workspace_set', { cardId, detail: branch || worktreePath });
   }
 
-  /** Undoes a claim that could not be set up (for example its worktree could not be created). */
-  unclaim(cardId: string, why: string) {
+  /**
+   * Undoes a claim that could not be set up (for example its worktree could not be created).
+   * Setting it up takes a while, so the card may be someone else's by now, who then keeps it.
+   */
+  unclaim(peerId: PeerId, cardId: string, why: string) {
     const card = this.card(cardId);
-    if (card.state !== 'claimed') return;
+    if (card.state !== 'claimed' || card.owner !== peerId) return;
     // Counts as a bounce so a workspace that can never be built ends with the user, not in a loop.
     this.bounce(card, card.owner, why);
     this.record('board', 'unclaimed', { cardId, reason: why });
