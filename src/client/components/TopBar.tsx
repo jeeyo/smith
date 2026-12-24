@@ -1,5 +1,5 @@
 import React from 'react';
-import { Terminal, RefreshCw, Sliders, GitBranch, FileDiff } from 'lucide-react';
+import { Terminal, RefreshCw, Sliders, GitBranch, FileDiff, Download } from 'lucide-react';
 import { CostWidget } from './CostWidget.tsx';
 import { Logo } from './Logo.tsx';
 import { Session, SessionCostSummary, DiscoveredModel, AgentHealthStatus } from '../../shared/types.ts';
@@ -109,6 +109,11 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       {costSummary && <CostWidget costSummary={costSummary} />}
 
+      {currentSession && (
+        <a href={`/api/v1/sessions/${currentSession.id}/chat?download=1`} download aria-label="Export the conversation" title="Export the conversation as JSON" className={iconButton}>
+          <Download className="w-4 h-4" />
+        </a>
+      )}
       {onToggleFiles && (
         <button onClick={onToggleFiles} aria-pressed={!!isFilesOpen} aria-label="Changes and files" title="Changes and files" className={isFilesOpen ? 'p-2 rounded-lg text-jade-700 bg-jade-100' : iconButton}>
           <FileDiff className="w-4 h-4" />

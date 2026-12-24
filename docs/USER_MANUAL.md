@@ -176,6 +176,8 @@ Press the button left of a diff line to comment on it. **Send to team** turns yo
 
 ![A comment on a line of the diff, ready to send](images/diff-comment.png)
 
+The download button in the top bar saves the session's whole conversation as a JSON file. The desktop app puts it in your Downloads folder and shows it there.
+
 ## 10. Finishing
 
 ![A verified goal with the diff summary and the merge button](images/goal-complete.png)

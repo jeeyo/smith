@@ -1,15 +1,17 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-use tauri::{Manager, RunEvent};
+use tauri::webview::DownloadEvent;
+use tauri::{Manager, RunEvent, WebviewWindowBuilder};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -278,6 +280,53 @@ fn spawn_backend_server(port: u16) -> Option<Child> {
     }
 }
 
+/// Shows a saved file in the file manager. The web view itself gives no sign that it saved one.
+fn reveal(file: &Path) {
+    #[cfg(target_os = "macos")]
+    let result = Command::new("open").arg("-R").arg(file).status();
+    #[cfg(windows)]
+    let result = Command::new("explorer").arg("/select,").arg(file).status();
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let result = Command::new("xdg-open").arg(file.parent().unwrap_or(file)).status();
+    if let Err(e) = result {
+        log_msg(&format!("Could not show {:?}: {}", file, e));
+    }
+}
+
+/// Opens the window of tauri.conf.json. It is created here because a web view drops every
+/// download unless it is given a handler, which the configuration cannot do.
+fn open_window(app: &tauri::App, port: u16) -> tauri::Result<()> {
+    let saving: Mutex<HashMap<String, PathBuf>> = Mutex::new(HashMap::new());
+    WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?
+        .on_download(move |_webview, event| {
+            match event {
+                DownloadEvent::Requested { url, destination } => {
+                    // Only what Smith's own server sends.
+                    if url.host_str() != Some("127.0.0.1") || url.port() != Some(port) {
+                        return false;
+                    }
+                    // macOS does not say at the end where the file went.
+                    if let Ok(mut files) = saving.lock() {
+                        files.insert(url.to_string(), destination.clone());
+                    }
+                }
+                DownloadEvent::Finished { url, path, success } => {
+                    let started = saving.lock().ok().and_then(|mut files| files.remove(url.as_str()));
+                    match path.or(started) {
+                        Some(file) if success => {
+                            thread::spawn(move || reveal(&file));
+                        }
+                        _ => log_msg(&format!("Download failed: {}", url.path())),
+                    }
+                }
+                _ => {}
+            }
+            true
+        })
+        .build()?;
+    Ok(())
+}
+
 fn main() {
     log_msg("Smith starting up...");
 
@@ -291,6 +340,7 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .setup(move |app| {
             let port = configured_port();
+            open_window(app, port)?;
             let child = spawn_backend_server(port);
             if let Ok(mut lock) = child_for_setup.lock() {
                 *lock = child;

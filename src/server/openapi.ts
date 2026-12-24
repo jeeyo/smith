@@ -248,7 +248,7 @@ export const openApiSpec = {
     },
     "/sessions/{id}/chat": {
       "get": {
-        "summary": "The session conversation",
+        "summary": "The session conversation (?download=1 sends it as a JSON file)",
         "responses": {
           "200": {
             "description": "OK"

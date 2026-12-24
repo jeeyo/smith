@@ -1,10 +1,12 @@
+import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { boardStore } from '../../src/server/board-store.ts';
 import { conversationGrep } from '../../src/server/conversation.ts';
 import { scheduler } from '../../src/server/scheduler.ts';
 import { sessionChat } from '../../src/server/session-chat.ts';
+import { sessionStore } from '../../src/server/session-store.ts';
 import { GoalChatMessage } from '../../src/shared/types.ts';
-import { api, competent, createSession, makeRepo, runScript, setReady, specText, start, take, task, until, untilCompleted, useServer } from './support.ts';
+import { api, app, competent, createSession, makeRepo, runScript, setReady, specText, start, take, task, until, untilCompleted, useServer } from './support.ts';
 
 /** The user tags a worker by name in the conversation, and that worker answers there. */
 
@@ -230,5 +232,23 @@ describe('The conversation is one room', () => {
     expect(first).toMatchObject({ matches: 10, olderMatches: 15 });
     expect(first.messages.filter(m => 'match' in m).map(m => m.id)[0]).toBe(16);
     expect(conversationGrep(session.id, { pattern: 'rate', before: 16 })).toMatchObject({ matches: 10, olderMatches: 5 });
+  });
+});
+
+describe('Exporting the conversation', () => {
+  it('sends every message whole, as a JSON file named after the session', async () => {
+    const session = await createSession(makeRepo(), [TWO[0]]);
+    sessionStore.get(session.id)!.name = 'Fix: a/b "ü"';
+    const long = 'x'.repeat(50_000);
+    sessionChat.post(session.id, { sender: 'user', kind: 'message', content: 'Hello' });
+    sessionChat.post(session.id, { sender: 'agent', kind: 'reply', peer: 'claude-1', content: long });
+    const { status, headers, text } = await request(app).get(`/api/v1/sessions/${session.id}/chat?download=1`).buffer(true);
+    expect(status).toBe(200);
+    expect(headers['content-type']).toContain('application/json');
+    expect(headers['content-disposition']).toMatch(/^attachment; /);
+    expect(decodeURIComponent(headers['content-disposition'])).toContain("filename*=UTF-8''Fix- a-b -ü--conversation.json");
+    const file = JSON.parse(text);
+    expect(file).toMatchObject({ sessionId: session.id, branch: session.worktree.branch, count: 2 });
+    expect(file.messages.map((m: GoalChatMessage) => m.content)).toEqual(['Hello', long]);
   });
 });

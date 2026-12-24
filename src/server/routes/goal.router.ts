@@ -9,11 +9,19 @@ export const goalRouter = Router();
 
 const MODES: ChatMode[] = ['build', 'plan', 'goal', 'ask'];
 
-/** The conversation for a session: the user's messages and what the board reported back. */
+/** The conversation for a session: the user's messages and what the board reported back. With ?download=1 as a file to keep. */
 goalRouter.get('/sessions/:id/chat', (req, res) => {
   const session = getSession(req.params.id);
   if (!session) return res.status(404).json({ error: 'Session not found' });
   const messages = sessionChat.history(session.id);
+  if (req.query.download === 'true' || req.query.download === '1') {
+    // Characters a file name cannot have on one of the systems Smith runs on.
+    const name = session.name.replace(/[\\/:*?"<>|\x00-\x1f]+/g, '-').slice(0, 80).trim() || 'session';
+    // Encoded, because Node does not send an accented letter in a header as it is.
+    const encoded = encodeURIComponent(`${name}-conversation.json`).replace(/['()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+    res.setHeader('Content-Disposition', `attachment; filename="conversation.json"; filename*=UTF-8''${encoded}`);
+    return res.type('json').send(JSON.stringify({ sessionId: session.id, name: session.name, branch: session.worktree.branch, exportedAt: new Date().toISOString(), count: messages.length, messages }, null, 2));
+  }
   res.json({ sessionId: session.id, count: messages.length, messages });
 });
 
