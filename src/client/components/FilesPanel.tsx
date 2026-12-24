@@ -18,6 +18,8 @@ export interface FilesView {
 interface FilesPanelProps {
   sessionId: string;
   baseBranch: string;
+  /** The branch the session continues and the commit it was at, unless the session has one of its own. */
+  continued?: { branch: string; startCommit: string };
   recentTurns: TurnRecord[];
   /** The draft being discussed in plan mode. */
   plan?: DraftPlan;
@@ -394,7 +396,7 @@ const TABS: Array<[FilesView['tab'], string]> = [
   ['docs', 'Markdown']
 ];
 
-export const FilesPanel: React.FC<FilesPanelProps> = ({ sessionId, baseBranch, recentTurns, plan, view, onView, onClose, comments = [], onComments, onSendComments }) => {
+export const FilesPanel: React.FC<FilesPanelProps> = ({ sessionId, baseBranch, continued, recentTurns, plan, view, onView, onClose, comments = [], onComments, onSendComments }) => {
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState('');
   const sendComments = async () => {
@@ -447,7 +449,11 @@ export const FilesPanel: React.FC<FilesPanelProps> = ({ sessionId, baseBranch, r
       </div>
 
       {!view.doc && view.tab === 'branch' && (
-        <p className="px-4 sm:px-5 pb-2 text-[11px] text-ink-400 flex-shrink-0">Finished cards on this session's branch, compared with {baseBranch}.</p>
+        <p className="px-4 sm:px-5 pb-2 text-[11px] text-ink-400 flex-shrink-0">
+          {continued
+            ? <>Everything on {continued.branch}, compared with {baseBranch}. The session started from <span className="font-mono">{continued.startCommit.slice(0, 7)}</span>.</>
+            : <>Finished cards on this session's branch, compared with {baseBranch}.</>}
+        </p>
       )}
       {!view.doc && view.tab === 'turn' && turn && (
         <div className="px-4 sm:px-5 pb-2 flex items-center gap-2 text-[11px] flex-shrink-0">

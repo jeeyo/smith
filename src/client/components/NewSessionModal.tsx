@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { X, Plus, Trash2, Users, ShieldCheck, Sliders } from 'lucide-react';
-import { AgentHealthStatus, CliOff, DiscoveredModel, SessionCreateInput, TeamPreset } from '../../shared/types.ts';
+import { AgentHealthStatus, BranchList, CliOff, DiscoveredModel, SessionCreateInput, TeamPreset } from '../../shared/types.ts';
 import { DEFAULT_TIER, HarnessId, ReviewMode, Tier } from '../../shared/board.ts';
 import { missingPicks, offExcept, picksFrom } from '../../shared/team-presets.ts';
 import { CliToolPicker, useCliTools } from './CliToolPicker.tsx';
@@ -42,7 +42,11 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
   const [name, setName] = useState('');
   const [repoPath, setRepoPath] = useState('');
   const [baseBranch, setBaseBranch] = useState('');
-  const [branches, setBranches] = useState<string[]>([]);
+  const [branchList, setBranchList] = useState<BranchList | null>(null);
+  const branches = branchList?.branches || [];
+  const [onExisting, setOnExisting] = useState(false);
+  const [branch, setBranch] = useState('');
+  const [compareWith, setCompareWith] = useState('');
   const [branchError, setBranchError] = useState('');
   const [branchesLoading, setBranchesLoading] = useState(false);
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
@@ -86,13 +90,19 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
   }, [isOpen]);
 
   useEffect(() => {
-    if (!isOpen || !repoPath.trim()) { setBranches([]); setBaseBranch(''); return; }
+    if (!isOpen || !repoPath.trim()) { setBranchList(null); setBaseBranch(''); return; }
     const abort = new AbortController();
-    setBranchesLoading(true); setBranchError(''); setBranches([]);
+    setBranchesLoading(true); setBranchError(''); setBranchList(null);
     const timer = setTimeout(() => {
       fetch(`/api/v1/system/branches?${new URLSearchParams({ path: repoPath.trim() })}`, { signal: abort.signal })
         .then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.error); return data; })
-        .then(data => { setBranches(data.branches); setBaseBranch(previous => data.branches.includes(previous) ? previous : data.defaultBranch); })
+        .then((data: BranchList) => {
+          setBranchList(data);
+          const keep = (fallback: string) => (previous: string) => data.branches.includes(previous) ? previous : fallback;
+          setBaseBranch(keep(data.defaultBranch));
+          setCompareWith(keep(data.mainBranch));
+          setBranch(previous => data.existing.some(b => b.name === previous) ? previous : '');
+        })
         .catch(err => { if (err.name !== 'AbortError') { setBranchError(err.message); setBaseBranch(''); } })
         .finally(() => { if (!abort.signal.aborted) setBranchesLoading(false); });
     }, 250);
@@ -117,6 +127,8 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
   };
 
   if (!isOpen) return null;
+
+  const openAt = branchList?.existing.find(b => b.name === branch)?.openAt;
 
   const updateWorker = (key: string, patch: Partial<WorkerSlot>) => {
     setWorkers(prev =>
@@ -148,7 +160,9 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
     if (isCreating) return;
     if (!name.trim()) return setError('Give the session a name.');
     if (!repoPath.trim()) return setError('Set the repository path.');
-    if (branchesLoading || !baseBranch || branchError) return setError(branchError || 'Choose a repository and an existing base branch.');
+    if (branchesLoading || branchError || (!onExisting && !baseBranch)) return setError(branchError || 'Choose a repository and an existing base branch.');
+    if (onExisting && !branch) return setError('Choose the branch to continue on.');
+    if (onExisting && !compareWith) return setError('Choose what to compare the branch with.');
     const valid = workers.filter(w => w.model.trim());
     if (valid.length === 0) return setError('Add at least one worker with a model.');
     if (cliTools.loading) return setError('Still asking your agent CLIs for their MCP servers and skills. Try again in a moment.');
@@ -158,7 +172,7 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
       const complaint = await onCreateSession({
         name: name.trim(),
         repoPath: repoPath.trim(),
-        baseBranch: baseBranch.trim() || 'main',
+        ...(onExisting ? { branch, baseBranch: compareWith } : { baseBranch: baseBranch.trim() || 'main' }),
         reviewMode,
         off: Object.fromEntries(Object.entries(off).filter(([cli]) => valid.some(w => w.agentId === cli))),
         agents: valid.map(w => ({ agentId: w.agentId, model: w.model.trim(), tier: w.tier }))
@@ -168,6 +182,8 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
         return;
       }
       setName('');
+      setOnExisting(false);
+      setBranch('');
       setWorkers([]);
       setTeam(null);
       onClose();
@@ -201,21 +217,53 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({ isOpen, onClos
               <input id="session-name" autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Checkout rewrite" className={inputClass} />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-2">
-              <div className="sm:col-span-2">
-                <label htmlFor="session-repo" className="block text-[11px] font-medium text-ink-500 mb-1.5">Repository path</label>
-                <div className="flex gap-2">
-                  <input id="session-repo" value={repoPath} onChange={e => setRepoPath(e.target.value)} placeholder="/Users/you/code/project" className={`${inputClass} font-mono min-w-0`} />
-                  <button onClick={() => setFolderPickerOpen(true)} className="px-3 rounded-xl bg-jade-100 text-jade-700" aria-label="Browse repository folders">Browse</button>
+            <div>
+              <label htmlFor="session-repo" className="block text-[11px] font-medium text-ink-500 mb-1.5">Repository path</label>
+              <div className="flex gap-2">
+                <input id="session-repo" value={repoPath} onChange={e => setRepoPath(e.target.value)} placeholder="/Users/you/code/project" className={`${inputClass} font-mono min-w-0`} />
+                <button onClick={() => setFolderPickerOpen(true)} className="px-3 rounded-xl bg-jade-100 text-jade-700" aria-label="Browse repository folders">Browse</button>
+              </div>
+            </div>
+            <div>
+              <span id="session-work-on" className="block text-[11px] font-medium text-ink-500 mb-1.5">Work on</span>
+              <div role="radiogroup" aria-labelledby="session-work-on" className="grid grid-cols-2 gap-1.5 mb-3">
+                {([[false, 'A new branch', 'Yours stay as they are until you merge.'], [true, 'An existing branch', 'Review, fix or continue what is on it.']] as const).map(([value, label, hint]) => (
+                  <button key={label} type="button" role="radio" aria-checked={onExisting === value} onClick={() => setOnExisting(value)} className={`p-3 rounded-xl text-left transition-all ${onExisting === value ? 'bg-jade-50 ring-2 ring-jade-300' : 'bg-ink-50 hover:bg-ink-100'}`}>
+                    <div className="font-medium text-ink-800">{label}</div>
+                    <div className="text-[11px] text-ink-500 mt-0.5 leading-snug">{hint}</div>
+                  </button>
+                ))}
+              </div>
+              {onExisting ? (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-2">
+                    <div className="min-w-0">
+                      <label htmlFor="session-branch" className="block text-[11px] font-medium text-ink-500 mb-1.5">Branch</label>
+                      <select id="session-branch" value={branch} disabled={!branchList?.existing.length} onChange={e => setBranch(e.target.value)} className={`${inputClass} font-mono`}>
+                        {!branch && <option value="">{branchesLoading ? 'Loading…' : !branchList ? 'Choose folder first' : branchList.existing.length ? 'Choose a branch' : 'No other branches'}</option>}
+                        {branchList?.existing.map(b => <option key={b.name} value={b.name}>{b.name}{b.openAt ? ' (checked out)' : ''}</option>)}
+                      </select>
+                    </div>
+                    <div className="min-w-0">
+                      <label htmlFor="session-compare" className="block text-[11px] font-medium text-ink-500 mb-1.5">Compare with</label>
+                      <select id="session-compare" value={compareWith} disabled={branches.length === 0} onChange={e => setCompareWith(e.target.value)} className={`${inputClass} font-mono`}>
+                        {!compareWith && <option value="">{branchesLoading ? 'Loading…' : 'Choose a branch'}</option>}
+                        {branches.filter(b => b !== branch).map(b => <option key={b} value={b}>{b}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-ink-500 mt-1.5">Finished cards are committed straight to this branch. You can check it out yourself again once the session is deleted.</p>
+                  {openAt && <p role="status" className="mt-1.5 text-butter-700 break-words">This branch is checked out in {openAt}. Switch to another branch there before you create the session.</p>}
+                </>
+              ) : (
+                <div>
+                  <label htmlFor="session-base" className="block text-[11px] font-medium text-ink-500 mb-1.5">Base branch</label>
+                  <select id="session-base" value={baseBranch} disabled={branchesLoading || branches.length === 0} onChange={e => setBaseBranch(e.target.value)} className={`${inputClass} font-mono`}>
+                    {!baseBranch && <option value="">{branchesLoading ? 'Loading…' : 'Choose folder first'}</option>}
+                    {branches.map(b => <option key={b} value={b}>{b}</option>)}
+                  </select>
                 </div>
-              </div>
-              <div>
-                <label htmlFor="session-base" className="block text-[11px] font-medium text-ink-500 mb-1.5">Base branch</label>
-                <select id="session-base" value={baseBranch} disabled={branchesLoading || branches.length === 0} onChange={e => setBaseBranch(e.target.value)} className={`${inputClass} font-mono`}>
-                  {!baseBranch && <option value="">{branchesLoading ? 'Loading…' : 'Choose folder first'}</option>}
-                  {branches.map(branch => <option key={branch} value={branch}>{branch}</option>)}
-                </select>
-              </div>
+              )}
             </div>
             {branchError && <p role="alert" className="text-rose-700">{branchError}</p>}
 

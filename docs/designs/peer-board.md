@@ -151,11 +151,13 @@ Example: `claude-2` works on "route guards" and finds a field missing in the fin
 
 ## 9. Worktrees and merging
 
-- A session has a branch `smith/<session>` and a worktree.
+- A session has a worktree and a branch: a new one, `smith/<session>`, or an existing one the user wants to continue on. Finished cards then go straight to that.
 - Claiming a card creates `smith/<session>--<card id>` in a worktree of its own. (Git cannot hold a branch under another branch's name, hence the dashes.)
+- On an existing branch, `<session>` is the name of the session's worktree, which is unique. The branch may see several sessions, and none may pick up what another left behind.
+- A session never adopts a worktree that is there already for an existing branch, because deleting the session removes its worktree.
 - A card that was worked on before first gets the session branch merged in.
 - A finished card is merged into the session branch. If that conflicts, the merge is undone and becomes a card.
-- Only the user merges the session into the base branch.
+- Only the user merges the session into the base branch. The main branch cannot be continued on, so nothing reaches it any other way.
 
 ## 10. Review and verification
 

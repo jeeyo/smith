@@ -82,7 +82,7 @@ Workers reach remote servers through a proxy in Smith (`mcp-connections.ts`), wh
 
 ## Git (`worktree-manager.ts`)
 
-- Card branches are named `<session branch>--<card id>`.
+- Card branches are named `<session branch>--<card id>`. For a session on an existing branch (`worktree.startCommit` is set) the first part is `smith/<worktree folder>` instead; see `workPrefix`.
 - Commands that change something run only in a directory that is the root of its own worktree. If a session has no real worktree, cards are worked in its plain folder, without scope checks and merges.
 - A turn's changes are kept as tree objects (`turn-changes.ts`), so they can be read after the card's worktree is gone. Nothing references them, so `git gc` removes them in time.
 

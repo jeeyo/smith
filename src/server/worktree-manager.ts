@@ -13,6 +13,20 @@ const execFileAsync = promisify(execFile);
  * Branch/ref names are passed to git as argv entries (never through a shell), but a name
  * starting with '-' would still be parsed as an option, so refs are validated up front.
  */
+/** The local branch for a remote one: `origin/feat/x` becomes `feat/x`. */
+export function localName(branch: string, remotes: string[]): string {
+  const remote = remotes.filter(r => branch.startsWith(`${r}/`)).sort((a, b) => b.length - a.length)[0] ?? branch.split('/')[0];
+  return branch.slice(remote.length + 1);
+}
+
+/**
+ * What the names of a session's card branches and scratch checkouts start with. The branch of a new
+ * session is unique. One the user has may see several sessions, and must not get their leftovers.
+ */
+export function workPrefix(worktree: WorktreeInfo): string {
+  return worktree.startCommit ? `smith/${path.basename(worktree.path)}` : worktree.branch;
+}
+
 export function assertSafeRef(ref: string, label: string = 'ref'): string {
   if (
     typeof ref !== 'string' ||
@@ -135,6 +149,61 @@ export class WorktreeManager {
     }
 
     return this.getWorktreeInfo(worktreeDir, branchName, baseBranch);
+  }
+
+  /** The branches that are checked out, and in which worktree. Git allows each in one only. */
+  async openBranches(repoPath: string): Promise<Map<string, string>> {
+    const { stdout } = await this.runGit(['worktree', 'list', '--porcelain', '-z'], repoPath);
+    const open = new Map<string, string>();
+    let dir = '';
+    for (const line of stdout.split('\0')) {
+      if (line.startsWith('worktree ')) dir = line.slice('worktree '.length);
+      // Git remembers a worktree whose folder was deleted by hand; it holds nothing any more.
+      else if (line.startsWith('branch refs/heads/') && fs.existsSync(dir)) open.set(line.slice('branch refs/heads/'.length), dir);
+    }
+    return open;
+  }
+
+  /**
+   * A worktree on a branch that is there already, for a session that continues it. A branch that
+   * only a remote has gets a local one that tracks it. The folder is always a new one: deleting
+   * the session removes it, so it must never be a worktree the user made.
+   */
+  async openBranch(repoPath: string, wanted: string, baseBranch: string, id: string): Promise<WorktreeInfo> {
+    assertSafeRef(wanted, 'branch name');
+    assertSafeRef(baseBranch, 'base branch');
+    await this.ensureGitRepo(repoPath);
+    const exists = (ref: string) => this.runGit(['show-ref', '--verify', '--quiet', ref], repoPath).then(() => true, () => false);
+    const remotes = (await this.runGit(['remote'], repoPath)).stdout.split('\n').filter(Boolean);
+    let branch = wanted;
+    let remote = false;
+    if (!(await exists(`refs/heads/${wanted}`))) {
+      if (!(await exists(`refs/remotes/${wanted}`))) throw new Error(`Branch "${wanted}" was not found.`);
+      branch = localName(wanted, remotes);
+      remote = true;
+      if (await exists(`refs/heads/${branch}`)) throw new Error(`There is a local branch "${branch}" already. Choose that one instead of "${wanted}".`);
+    }
+    if (branch === baseBranch) throw new Error(`Choose another branch to compare "${branch}" with.`);
+    await this.runGit(['rev-parse', '--verify', `${baseBranch}^{commit}`], repoPath).catch(() => {
+      throw new Error(`Branch "${baseBranch}" to compare with was not found.`);
+    });
+    const openAt = (await this.openBranches(repoPath)).get(branch);
+    if (openAt) throw new Error(`"${branch}" is checked out in ${openAt}, and Git allows that in one place only. Switch to another branch there, then try again.`);
+
+    const dir = path.join(repoPath, '.worktrees', `${branch.replace(/[^a-zA-Z0-9_-]/g, '-')}-${id}`);
+    if (fs.existsSync(dir)) throw new Error(`Worktree path already exists: ${dir}`);
+    fs.mkdirSync(path.dirname(dir), { recursive: true });
+    await this.excludeWorktrees(repoPath);
+    try {
+      await this.runGit(['worktree', 'prune'], repoPath);
+      await this.runGit(remote
+        ? ['worktree', 'add', remotes.some(r => wanted.startsWith(`${r}/`)) ? '--track' : '--no-track', '-b', branch, dir, `refs/remotes/${wanted}`]
+        : ['worktree', 'add', dir, branch], repoPath);
+    } catch (err: any) {
+      throw new Error(`Could not create the Git worktree: ${String(err.stderr || err.message).trim()}`);
+    }
+    const { stdout } = await this.runGit(['rev-parse', 'HEAD'], dir);
+    return { ...(await this.getWorktreeInfo(dir, branch, baseBranch)), startCommit: stdout.trim() };
   }
 
   /**
@@ -614,17 +683,17 @@ export class WorktreeManager {
     return blob ? (await this.runGit(['cat-file', 'blob', blob], worktreePath)).stdout : undefined;
   }
 
-  private lobbyDir(repoPath: string, sessionBranch: string, peerId: string): string {
-    return this.cardWorktreeDir(repoPath, `${sessionBranch}--lobby-${peerId}`);
+  private lobbyDir(repoPath: string, prefix: string, peerId: string): string {
+    return this.cardWorktreeDir(repoPath, `${prefix}--lobby-${peerId}`);
   }
 
   /**
    * A scratch checkout of the session branch for a peer's turns before it claims a card. It is
    * reset at the start of every such turn, so nothing written there reaches the session branch.
    */
-  async prepareLobby(repoPath: string, sessionBranch: string, peerId: string): Promise<string> {
+  async prepareLobby(repoPath: string, sessionBranch: string, peerId: string, prefix = sessionBranch): Promise<string> {
     assertSafeRef(sessionBranch, 'session branch');
-    const dir = this.lobbyDir(repoPath, sessionBranch, peerId);
+    const dir = this.lobbyDir(repoPath, prefix, peerId);
     if (await this.isWorktreeRoot(dir)) {
       await this.runGit(['checkout', '--force', '--detach', sessionBranch], dir);
       await this.runGit(['clean', '-fd'], dir);
@@ -637,12 +706,12 @@ export class WorktreeManager {
   }
 
   /** Removes the scratch checkouts of every peer a session ever had. */
-  async removeLobbies(repoPath: string, sessionBranch: string): Promise<void> {
-    const prefix = path.basename(this.lobbyDir(repoPath, sessionBranch, ''));
+  async removeLobbies(repoPath: string, prefix: string): Promise<void> {
+    const start = path.basename(this.lobbyDir(repoPath, prefix, ''));
     const root = path.join(repoPath, '.worktrees');
     if (!fs.existsSync(root)) return;
     for (const name of fs.readdirSync(root)) {
-      if (name.startsWith(prefix)) await this.removeWorktree(repoPath, path.join(root, name));
+      if (name.startsWith(start)) await this.removeWorktree(repoPath, path.join(root, name));
     }
   }
 
