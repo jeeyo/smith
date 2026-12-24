@@ -160,7 +160,7 @@ Example: `claude-2` works on "route guards" and finds a field missing in the fin
 - A session never adopts a worktree that is there already for an existing branch, because deleting the session removes its worktree.
 - A card that was worked on before first gets the session branch merged in.
 - A finished card is merged into the session branch. If that conflicts, the merge is undone and becomes a card.
-- Only the user merges the session into the base branch. The main branch cannot be continued on, so nothing reaches it any other way.
+- Only the user merges the session into the base branch, or pushes its branch. The main branch cannot be continued on, so nothing reaches it any other way.
 
 ## 10. Review and verification
 

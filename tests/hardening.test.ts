@@ -335,6 +335,67 @@ describe('Merging into a base that only a remote has', () => {
   });
 });
 
+describe('Where a session branch stands', () => {
+  const commitIn = (dir: string, text: string) => {
+    fs.writeFileSync(path.join(dir, 'file.txt'), text);
+    git(dir, 'commit', '-am', text.trim());
+  };
+  const clone = (name: string) => {
+    const origin = path.join(scratch, `${name}.git`);
+    git(scratch, 'clone', '-q', '--bare', makeRepo(`${name}-seed`), origin);
+    const repo = path.join(scratch, name);
+    git(scratch, 'clone', '-q', origin, repo);
+    return { origin, repo };
+  };
+
+  it('is merged after a merge, and no longer once it has new commits', async () => {
+    const repo = makeRepo('state-merge');
+    const session = await worktreeManager.createWorktree(repo, 'smith/state', 'main');
+    commitIn(session.path, 'one\n');
+    const state = () => worktreeManager.branchState(repo, session);
+    expect(await state()).toEqual({ base: 'main', mergedInto: null, remote: null, pushed: false });
+    expect((await worktreeManager.mergeWorktree(repo, 'smith/state', 'main')).success).toBe(true);
+    expect(await state()).toMatchObject({ mergedInto: 'main' });
+    commitIn(session.path, 'two\n');
+    expect(await state()).toMatchObject({ mergedInto: null });
+    expect(await worktreeManager.pushBranch(repo, session)).toMatchObject({ success: false, message: expect.stringContaining('no remote') });
+  });
+
+  it('is pushed after a push, which goes to a branch of its own and not to the base', async () => {
+    const { origin, repo } = clone('state-push');
+    const session = await worktreeManager.createWorktree(repo, 'smith/state', 'origin/main');
+    commitIn(session.path, 'one\n');
+    const state = () => worktreeManager.branchState(repo, session);
+    expect(await state()).toEqual({ base: 'main', mergedInto: null, remote: 'origin', pushed: false });
+    expect(await worktreeManager.pushBranch(repo, session)).toEqual({ success: true, message: 'Pushed smith/state to origin.' });
+    expect(await state()).toMatchObject({ pushed: true });
+    expect(git(origin, 'show', 'smith/state:file.txt')).toBe('one\n');
+    expect(git(origin, 'show', 'main:file.txt')).toBe('base\n');
+    commitIn(session.path, 'two\n');
+    expect(await state()).toMatchObject({ pushed: false });
+    // The merge goes into the local main; origin/main does not have it.
+    await worktreeManager.mergeWorktree(repo, 'smith/state', 'origin/main');
+    expect(await state()).toMatchObject({ mergedInto: 'main' });
+  });
+
+  it('follows the upstream of a branch the user had, and never overwrites what is there', async () => {
+    const { origin, repo } = clone('state-existing');
+    git(repo, 'push', '-q', 'origin', 'main:theirs');
+    git(repo, 'branch', '--track', 'mine', 'origin/theirs');
+    const dir = path.join(repo, '.worktrees', 'mine');
+    git(repo, 'worktree', 'add', '-q', dir, 'mine');
+    const session = { path: dir, branch: 'mine', baseBranch: 'main', isClean: true, dirtyFiles: [], startCommit: git(repo, 'rev-parse', 'mine').trim() };
+    commitIn(dir, 'one\n');
+    expect((await worktreeManager.pushBranch(repo, session)).success).toBe(true);
+    expect(git(origin, 'show', 'theirs:file.txt')).toBe('one\n');
+
+    git(dir, 'commit', '--amend', '-m', 'rewritten');
+    const refused = await worktreeManager.pushBranch(repo, session);
+    expect(refused).toMatchObject({ success: false, message: expect.stringContaining('rejected') });
+    expect(git(origin, 'log', '-1', '--format=%s', 'theirs').trim()).toBe('one');
+  });
+});
+
 describe('Worktree file endpoint', () => {
   it('serves files from a .worktrees checkout and blocks prefix-sibling and absolute paths', async () => {
     const repo = makeRepo('served');

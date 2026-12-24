@@ -270,6 +270,18 @@ export interface WorktreeDiffSummary {
   discarded?: boolean;
 }
 
+/** Where a session's branch stands, as Git has it now. */
+export interface BranchState {
+  /** The local branch a merge goes into. */
+  base: string;
+  /** The base branch that has all of the work already, also after a squash merge. */
+  mergedInto: string | null;
+  /** Where a push goes, or null if the repository has no remote to choose. */
+  remote: string | null;
+  /** The remote has every commit of the branch, as of the last push or fetch. */
+  pushed: boolean;
+}
+
 /** One changed file between two git trees. */
 export interface ChangedFile {
   file: string;

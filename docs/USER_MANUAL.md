@@ -26,7 +26,7 @@ Choose the branch and what to compare it with, usually `main`. **This branch** i
 
 - **Finished cards are committed straight to the branch**, not to one you merge later. The files panel names the commit the session started from, in case you want to go back to it.
 - Git allows a branch to be checked out in one place only. If you have it open yourself, switch to another branch first. You can check it out again once the session is deleted; the commits stay.
-- A branch that only the remote has, such as `origin/feat/x`, gets a local one that tracks it. Smith does not pull or push.
+- A branch that only the remote has, such as `origin/feat/x`, gets a local one that tracks it. Smith never pulls, and pushes only when you press the button for it.
 - The main branch cannot be chosen. Start a new branch from it instead.
 
 The sidebar shows which sessions want something from you: **Needs you**, **Plan ready**, **Paused** or **Finished**. **Clean up** selects finished sessions with nothing left to merge, for you to look over and delete. Deleting a session removes its worktrees and board but keeps its branch.
@@ -183,7 +183,12 @@ The download button in the top bar saves the session's whole conversation as a J
 ![A verified goal with the diff summary and the merge button](images/goal-complete.png)
 
 - **Merge into `<base>`** merges the session into its base branch. If the base is checked out somewhere, in your repository or in another session's worktree, Smith merges there; otherwise it first switches your repository to it. A merge that conflicts is undone and reported. If an unfinished merge is already there, Smith leaves it alone and says so. When the base is a remote's branch, such as `origin/main`, the merge goes into your local branch of that name, which Smith creates if you have none. Nothing is pushed.
+- **Push branch to `<remote>`** pushes the session's branch, for example to open a pull request from it. It never forces: if the remote refuses, Smith shows what Git said. The button is there only if the repository has a remote. It goes to the remote Git is set up to push to, else `origin`.
 - **Discard uncommitted** resets uncommitted changes in the session's worktree.
+
+Once the branch is merged or pushed, **Merged into `<base>`** or **Pushed to `<remote>`** takes the place of the button. Smith reads this from your repository, so it also notices a merge or push you made in a terminal. When the branch gets new commits, the button comes back. Only the newest result in the chat has these buttons.
+
+Links to other sites open in your default browser.
 
 ## 11. Command palette and terminals
 

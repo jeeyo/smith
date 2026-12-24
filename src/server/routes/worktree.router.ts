@@ -270,6 +270,24 @@ worktreeRouter.post('/sessions/:id/worktree/merge', async (req, res) => {
   res.json(result);
 });
 
+worktreeRouter.get('/sessions/:id/worktree/branch', async (req, res) => {
+  const session = getSession(req.params.id);
+  if (!session) return res.status(404).json({ error: 'Session not found' });
+
+  try {
+    res.json(await worktreeManager.branchState(session.repoPath, session.worktree));
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+worktreeRouter.post('/sessions/:id/worktree/push', async (req, res) => {
+  const session = getSession(req.params.id);
+  if (!session) return res.status(404).json({ error: 'Session not found' });
+
+  res.json(await worktreeManager.pushBranch(session.repoPath, session.worktree));
+});
+
 worktreeRouter.post('/sessions/:id/worktree/discard', async (req, res) => {
   const session = getSession(req.params.id);
   if (!session) return res.status(404).json({ error: 'Session not found' });

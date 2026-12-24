@@ -87,6 +87,7 @@ Workers reach remote servers through a proxy in Smith (`mcp-connections.ts`), wh
 - Card branches are named `<session branch>--<card id>`. For a session on an existing branch (`worktree.startCommit` is set) the first part is `smith/<worktree folder>` instead; see `workPrefix`.
 - Commands that change something run only in a directory that is the root of its own worktree. If a session has no real worktree, cards are worked in its plain folder, without scope checks and merges.
 - A turn's changes are kept as tree objects (`turn-changes.ts`), so they can be read after the card's worktree is gone. Nothing references them, so `git gc` removes them in time.
+- Whether a session is merged or pushed is not stored. `branchState` asks Git each time, without contacting the remote, so it is right after a squash merge or work in a terminal too.
 
 ## Tasks from other agents (`smith-mcp.ts`, `smith-tools.ts`, `tasks.ts`)
 
@@ -102,6 +103,8 @@ Workers reach remote servers through a proxy in Smith (`mcp-connections.ts`), wh
 ## Desktop shell (`src-tauri`)
 
 The Rust shell starts `dist-server/index.cjs` with the system Node, waits for `/api/v1/health`, and shows the server's page. It stops the server on exit. If the app is killed, the server notices that its parent is gone and stops too.
+
+The window never leaves Smith. `links.ts` opens links to other sites in a new window, which the shell hands to the default browser; the shell refuses any other navigation away.
 
 Terminals (`pty-manager.ts`) use `node-pty`, which is native and stays out of the bundle. Where it cannot be loaded they fall back to plain pipes.
 

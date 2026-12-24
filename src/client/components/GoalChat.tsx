@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Send, GitMerge, Trash2, FileCode, CheckCircle2, HelpCircle, PauseCircle, AlertCircle, LayoutGrid, Lightbulb, Loader2, MessageSquare, Paperclip, Rocket, X } from 'lucide-react';
-import { ChatFile, ChatMode, GoalChatMessage, MessageArtifact, ReviewComment, Session, WorktreeDiffSummary } from '../../shared/types.ts';
+import { Check, Send, GitMerge, Trash2, FileCode, CheckCircle2, HelpCircle, PauseCircle, AlertCircle, LayoutGrid, Lightbulb, Loader2, MessageSquare, Paperclip, Rocket, Upload, X } from 'lucide-react';
+import { BranchState, ChatFile, ChatMode, GoalChatMessage, MessageArtifact, ReviewComment, Session, WorktreeDiffSummary } from '../../shared/types.ts';
 import { TurnStatus } from './TurnStatus.tsx';
 import { groupTags, Taggable } from '../../shared/mentions.ts';
 import { BoardData, BoardLogEntry, DEFAULT_TIER, GoalTerms, ReviewMode, Tier, TurnRecord } from '../../shared/board.ts';
@@ -32,6 +32,7 @@ interface GoalChatProps {
   onCancelTurn?: (turnId: string) => Promise<void>;
   onSetMinTier: (cardId: string, tier: Tier | null) => Promise<void>;
   onMergeWorktree: (sessionId: string) => Promise<any>;
+  onPushWorktree: (sessionId: string) => Promise<any>;
   onDiscardWorktree: (sessionId: string) => Promise<any>;
   onOpenNewSession: () => void;
   /** What the files panel shows; it takes the board's place while it is open. */
@@ -45,17 +46,87 @@ interface GoalChatProps {
   onSendComments?: () => Promise<string | null>;
 }
 
-/** The finished work, with the user's two choices: merge it into the base branch or leave it. */
+type BranchAction = 'merge' | 'push' | 'discard';
+
+/**
+ * What the user can do with the session's branch. Merging and pushing are offered while there is
+ * something to merge or push. After that a line says it is done, until the branch gets new commits.
+ */
+export const BranchActions: React.FC<{
+  summary: WorktreeDiffSummary;
+  /** Null until Git has been asked. */
+  state: BranchState | null;
+  busy: BranchAction | null;
+  onRun: (action: BranchAction) => void;
+}> = ({ summary, state, busy, onRun }) => {
+  const base = state?.base ?? summary.baseBranch;
+  const done = 'flex items-center gap-1.5 px-1.5 py-1.5 text-moss-600 font-medium';
+  return (
+    <>
+      {state?.mergedInto ? (
+        <span className={done}>
+          <Check className="w-3.5 h-3.5" /> {summary.changedFilesCount > 0 ? `Merged into ${state.mergedInto}` : 'Nothing to merge'}
+        </span>
+      ) : (
+        <button
+          onClick={() => onRun('merge')}
+          disabled={busy !== null}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-jade-400 hover:bg-jade-500 text-ink-25 font-medium disabled:opacity-50 transition-colors"
+        >
+          <GitMerge className="w-3.5 h-3.5" /> {busy === 'merge' ? 'Merging…' : `Merge into ${base}`}
+        </button>
+      )}
+      {state?.remote && (state.pushed ? (
+        <span className={done}><Check className="w-3.5 h-3.5" /> Pushed to {state.remote}</span>
+      ) : (
+        <button
+          onClick={() => onRun('push')}
+          disabled={busy !== null}
+          title={`Push ${summary.branch} to ${state.remote}`}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-ink-0 shadow-soft text-ink-700 hover:text-ink-900 font-medium disabled:opacity-50 transition-colors"
+        >
+          <Upload className="w-3.5 h-3.5" /> {busy === 'push' ? 'Pushing…' : `Push branch to ${state.remote}`}
+        </button>
+      ))}
+    </>
+  );
+};
+
+/** The finished work, and what the user can do with it. */
 const DiffCard: React.FC<{
   session: Session;
   summary: WorktreeDiffSummary;
+  /** Changes when the branch may have. */
+  version: string;
   onMerge: (sessionId: string) => Promise<any>;
+  onPush: (sessionId: string) => Promise<any>;
   onDiscard: (sessionId: string) => Promise<any>;
   onReview?: () => void;
-}> = ({ session, summary, onMerge, onDiscard, onReview }) => {
-  const [busy, setBusy] = useState<'merge' | 'discard' | null>(null);
+  /** Only the newest result has actions: they are about the branch, which older ones share. */
+  isLatest: boolean;
+}> = ({ session, summary, version, onMerge, onPush, onDiscard, onReview, isLatest }) => {
+  const [busy, setBusy] = useState<BranchAction | null>(null);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [branch, setBranch] = useState<BranchState | null>(null);
   const [artifacts, setArtifacts] = useState<MessageArtifact[]>([]);
+  const asked = useRef(0);
+
+  const loadBranch = async () => {
+    const ask = ++asked.current;
+    const state = await fetch(`/api/v1/sessions/${session.id}/worktree/branch`).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    if (ask === asked.current) setBranch(state);
+  };
+
+  // The user may also merge or push in a terminal, so Git is asked again when they come back.
+  useEffect(() => {
+    if (!isLatest) return;
+    loadBranch();
+    window.addEventListener('focus', loadBranch);
+    return () => {
+      asked.current++;
+      window.removeEventListener('focus', loadBranch);
+    };
+  }, [session.id, version, isLatest]);
 
   useEffect(() => {
     fetch(`/api/v1/sessions/${session.id}/worktree/artifacts`)
@@ -64,11 +135,14 @@ const DiffCard: React.FC<{
       .catch(() => {});
   }, [session.id]);
 
-  const run = async (kind: 'merge' | 'discard') => {
-    setBusy(kind);
+  const run = async (action: BranchAction) => {
+    setBusy(action);
+    setResult(null);
     try {
-      const res = kind === 'merge' ? await onMerge(session.id) : await onDiscard(session.id);
-      setResult({ ok: !!res?.success, text: res?.message || (res?.success ? 'Done.' : 'Failed.') });
+      const res = await { merge: onMerge, push: onPush, discard: onDiscard }[action](session.id);
+      await loadBranch();
+      // A merge or push that worked shows in the place of its button.
+      if (!res?.success || action === 'discard') setResult({ ok: !!res?.success, text: res?.message || res?.error || (res?.success ? 'Done.' : 'Failed.') });
     } finally {
       setBusy(null);
     }
@@ -100,19 +174,13 @@ const DiffCard: React.FC<{
           <ArtifactPreview artifacts={artifacts} />
         </div>
       )}
-      <div className="px-3.5 py-2.5 bg-ink-50 flex flex-wrap items-center gap-2 text-xs">
+      {isLatest && <div className="px-3.5 py-2.5 bg-ink-50 flex flex-wrap items-center gap-2 text-xs">
         {onReview && (
           <button onClick={onReview} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-ink-0 shadow-soft text-ink-700 hover:text-ink-900 font-medium">
             <FileCode className="w-3.5 h-3.5" /> View changes
           </button>
         )}
-        <button
-          onClick={() => run('merge')}
-          disabled={busy !== null}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-jade-400 hover:bg-jade-500 text-ink-25 font-medium disabled:opacity-50 transition-colors"
-        >
-          <GitMerge className="w-3.5 h-3.5" /> {busy === 'merge' ? 'Merging…' : `Merge into ${summary.baseBranch}`}
-        </button>
+        <BranchActions summary={summary} state={branch} busy={busy} onRun={run} />
         <button
           onClick={() => run('discard')}
           disabled={busy !== null}
@@ -121,8 +189,8 @@ const DiffCard: React.FC<{
         >
           <Trash2 className="w-3.5 h-3.5" /> Discard uncommitted
         </button>
-        {result && <span className={result.ok ? 'text-moss-600' : 'text-rose-600'}>{result.text}</span>}
-      </div>
+        {result && <span role="status" className={`min-w-0 break-words whitespace-pre-wrap ${result.ok ? 'text-moss-600' : 'text-rose-600'}`}>{result.text}</span>}
+      </div>}
     </div>
   );
 };
@@ -184,6 +252,7 @@ export const GoalChat: React.FC<GoalChatProps> = ({
   onCancelTurn,
   onSetMinTier,
   onMergeWorktree,
+  onPushWorktree,
   onDiscardWorktree,
   onOpenNewSession,
   filesView,
@@ -255,6 +324,9 @@ export const GoalChat: React.FC<GoalChatProps> = ({
   const underWay = status === 'running' || status === 'paused';
   const mode = (chosenMode === 'plan' && underWay) || (chosenMode === 'goal' && (underWay || talk)) ? 'build' : chosenMode;
   const lastPlan = messages.filter(m => m.kind === 'plan').at(-1);
+  const lastResult = messages.filter(m => m.kind === 'completed' && m.diffSummary).at(-1);
+  /** Cards that finish are what adds commits to the session's branch. */
+  const branchVersion = `${lastResult?.id}:${Object.values(board?.cards ?? {}).filter(c => c.state === 'done').length}`;
 
   const attach = async (picked: File | undefined) => {
     if (!picked) return;
@@ -403,7 +475,16 @@ export const GoalChat: React.FC<GoalChatProps> = ({
                   </div>
                 )}
                 {msg.kind === 'completed' && msg.diffSummary && (
-                  <DiffCard session={currentSession} summary={msg.diffSummary} onMerge={onMergeWorktree} onDiscard={onDiscardWorktree} onReview={onFilesView && (() => onFilesView({ tab: 'branch' }))} />
+                  <DiffCard
+                    session={currentSession}
+                    summary={msg.diffSummary}
+                    version={branchVersion}
+                    isLatest={msg.id === lastResult?.id}
+                    onMerge={onMergeWorktree}
+                    onPush={onPushWorktree}
+                    onDiscard={onDiscardWorktree}
+                    onReview={onFilesView && (() => onFilesView({ tab: 'branch' }))}
+                  />
                 )}
               </div>
             </div>

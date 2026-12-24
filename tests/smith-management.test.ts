@@ -63,7 +63,7 @@ describe('stateless public Smith MCP and workspace selectors', () => {
     try {
       const names = (await worker.listTools()).tools.map(t => t.name);
       expect(names).toEqual(expect.arrayContaining(['board_read', 'session_get', 'worktree_diff']));
-      for (const name of ['card_answer', 'session_delete', 'session_workers_set', 'worktree_merge', 'worktree_discard', 'goal_send', 'task_assign', 'task_send', 'team_save']) {
+      for (const name of ['card_answer', 'session_delete', 'session_workers_set', 'worktree_merge', 'worktree_push', 'worktree_discard', 'goal_send', 'task_assign', 'task_send', 'team_save']) {
         expect(names).not.toContain(name);
       }
       const denied = await worker.callTool({ name: 'card_answer', arguments: { sessionId: 'x', cardId: 'c1', answer: 'yes' } });

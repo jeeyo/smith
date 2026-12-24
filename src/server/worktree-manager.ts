@@ -5,9 +5,12 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { config } from './config.ts';
-import { WorktreeInfo, WorktreeDiffSummary, WorktreeDiffFile, ChangedFile } from '../shared/types.ts';
+import { BranchState, WorktreeInfo, WorktreeDiffSummary, WorktreeDiffFile, ChangedFile } from '../shared/types.ts';
 
 const execFileAsync = promisify(execFile);
+
+/** A push may run the repository's own hooks, but must not wait forever for a remote. */
+const PUSH_TIMEOUT_MS = 120_000;
 
 /**
  * Branch/ref names are passed to git as argv entries (never through a shell), but a name
@@ -70,10 +73,11 @@ export class WorktreeManager {
     return config.gitPath && fs.existsSync(config.gitPath) ? config.gitPath : 'git';
   }
 
-  private async runGit(args: string[], cwd: string, env: Record<string, string> = {}): Promise<{ stdout: string; stderr: string }> {
+  private async runGit(args: string[], cwd: string, env: Record<string, string> = {}, timeout = 0): Promise<{ stdout: string; stderr: string }> {
     // Paths are read from the output, so git must not escape the ones that are not ASCII.
     return execFileAsync(this.gitBinary, ['-c', 'core.quotePath=false', ...args], {
       cwd,
+      timeout,
       maxBuffer: 10 * 1024 * 1024,
       env: {
         ...process.env,
@@ -434,14 +438,81 @@ export class WorktreeManager {
     try {
       if (!(await this.isWorktreeRoot(worktreePath))) return false;
       if ((await this.runGit(['status', '--porcelain'], worktreePath)).stdout.trim()) return false;
-      const [merged, base] = await Promise.all([
-        this.runGit(['merge-tree', '--write-tree', assertSafeRef(baseBranch), assertSafeRef(branch)], repoPath),
-        this.runGit(['rev-parse', `${assertSafeRef(baseBranch)}^{tree}`], repoPath)
-      ]);
-      return merged.stdout.trim() === base.stdout.trim();
+      return (await this.mergedInto(repoPath, branch, baseBranch)) !== null;
     } catch {
-      // A conflict, or a branch that is gone: not something to call merged.
       return false;
+    }
+  }
+
+  /**
+   * The base branch that merging the branch would not change. A session based on a remote's
+   * branch is merged into the local one, so either may have the work.
+   */
+  private async mergedInto(repoPath: string, branch: string, baseBranch: string): Promise<string | null> {
+    const local = await this.mergeTarget(repoPath, baseBranch).then(t => t.branch, () => baseBranch);
+    for (const base of new Set([local, baseBranch])) {
+      try {
+        const [merged, before] = await Promise.all([
+          this.runGit(['merge-tree', '--write-tree', assertSafeRef(base), assertSafeRef(branch)], repoPath),
+          this.runGit(['rev-parse', `${assertSafeRef(base)}^{tree}`], repoPath)
+        ]);
+        if (merged.stdout.trim() === before.stdout.trim()) return base;
+      } catch {
+        // A conflict, or a branch that is gone: not something to call merged.
+      }
+    }
+    return null;
+  }
+
+  /** The remote and the name there that a push of the branch goes to. */
+  private async pushTarget(repoPath: string, { branch, startCommit }: WorktreeInfo): Promise<{ remote: string; name: string } | null> {
+    const remotes = (await this.runGit(['remote'], repoPath)).stdout.split('\n').filter(Boolean);
+    const { stdout } = await this.runGit(
+      ['for-each-ref', '--format=%(push:remotename)%09%(upstream:remotename)%09%(upstream:remoteref)', `refs/heads/${assertSafeRef(branch)}`],
+      repoPath
+    );
+    const [pushRemote, upstream, upstreamRef] = stdout.trimEnd().split('\t');
+    const remote = [pushRemote, upstream, 'origin'].find(r => r && remotes.includes(r)) ?? (remotes.length === 1 ? remotes[0] : undefined);
+    if (!remote) return null;
+    // A new branch made from a remote's branch has that one as its upstream. The work must not
+    // go straight there; only a branch the user had before has an upstream they chose.
+    const name = startCommit && remote === upstream && upstreamRef ? upstreamRef.replace(/^refs\/heads\//, '') : branch;
+    return { remote, name };
+  }
+
+  /** Whether the branch is merged and pushed. Asks only the local repository, never the remote. */
+  async branchState(repoPath: string, worktree: WorktreeInfo): Promise<BranchState> {
+    const baseBranch = worktree.baseBranch || 'main';
+    const [base, mergedInto, target] = await Promise.all([
+      this.mergeTarget(repoPath, baseBranch).then(t => t.branch, () => baseBranch),
+      this.mergedInto(repoPath, worktree.branch, baseBranch),
+      this.pushTarget(repoPath, worktree)
+    ]);
+    const pushed = !!target && await this.runGit(
+      ['merge-base', '--is-ancestor', `refs/heads/${worktree.branch}`, `refs/remotes/${target.remote}/${target.name}`],
+      repoPath
+    ).then(() => true, () => false);
+    return { base, mergedInto, remote: target?.remote ?? null, pushed };
+  }
+
+  /** Pushes the session's branch, never by force. A push that the remote refuses is reported. */
+  async pushBranch(repoPath: string, worktree: WorktreeInfo): Promise<{ success: boolean; message: string }> {
+    try {
+      // The repository's pre-push hook should see the session's files, not the user's checkout.
+      if (!(await this.isWorktreeRoot(worktree.path))) throw new Error(`${worktree.path} is not a git worktree`);
+      const target = await this.pushTarget(repoPath, worktree);
+      if (!target) throw new Error('This repository has no remote to push to.');
+      await this.runGit(
+        ['push', target.remote, `refs/heads/${worktree.branch}:refs/heads/${assertSafeRef(target.name)}`],
+        worktree.path,
+        // Nobody could answer a prompt for a password.
+        { GIT_TERMINAL_PROMPT: '0' },
+        PUSH_TIMEOUT_MS
+      );
+      return { success: true, message: `Pushed ${worktree.branch} to ${target.remote}.` };
+    } catch (err: any) {
+      const why = err.killed ? 'the remote did not answer in time.' : String(err.stderr || err.message).trim();
+      return { success: false, message: `Could not push ${worktree.branch}: ${why}` };
     }
   }
 

@@ -10,8 +10,9 @@ use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-use tauri::webview::DownloadEvent;
-use tauri::{Manager, RunEvent, WebviewWindowBuilder};
+use tauri::webview::{DownloadEvent, NewWindowResponse};
+use tauri::{Manager, RunEvent, Url, WebviewWindowBuilder};
+use tauri_plugin_shell::ShellExt;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -293,11 +294,54 @@ fn reveal(file: &Path) {
     }
 }
 
-/// Opens the window of tauri.conf.json. It is created here because a web view drops every
-/// download unless it is given a handler, which the configuration cannot do.
+/// True for what may load in the window: Smith's own pages, and content that is not from a site.
+fn is_smith(url: &Url, port: u16) -> bool {
+    match url.scheme() {
+        "http" | "https" => match url.host_str() {
+            Some("127.0.0.1") => url.port_or_known_default() == Some(port),
+            // The page the window starts on, on Windows.
+            Some("tauri.localhost") => true,
+            // The same page under `tauri dev`.
+            Some("localhost") => cfg!(debug_assertions) && url.port() == Some(5173),
+            _ => false,
+        },
+        "tauri" | "about" | "blob" | "data" => true,
+        _ => false,
+    }
+}
+
+/// Opens an address in the default browser. Only web and mail addresses: a page must not be
+/// able to start other programs.
+#[allow(deprecated)] // The successor is a plugin of its own, for this one call.
+fn open_outside(app: &tauri::AppHandle, url: &Url) {
+    if !matches!(url.scheme(), "http" | "https" | "mailto") {
+        return;
+    }
+    if let Err(e) = app.shell().open(url.as_str(), None) {
+        log_msg(&format!("Could not open the browser: {}", e));
+    }
+}
+
+/// Opens the window of tauri.conf.json. It is created here because the configuration cannot
+/// set handlers: a web view drops every download without one, and would follow a link to
+/// another site in place of Smith.
 fn open_window(app: &tauri::App, port: u16) -> tauri::Result<()> {
     let saving: Mutex<HashMap<String, PathBuf>> = Mutex::new(HashMap::new());
+    let handle = app.handle().clone();
     WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?
+        .on_new_window(move |url, _features| {
+            open_outside(&handle, &url);
+            NewWindowResponse::Deny
+        })
+        // Links open a new window (links.ts). This only refuses, because it is also asked about
+        // frames, and one in a previewed file must not open the browser by itself.
+        .on_navigation(move |url| {
+            let stays = is_smith(url, port);
+            if !stays {
+                log_msg(&format!("Did not leave Smith for {}", url.host_str().unwrap_or(url.scheme())));
+            }
+            stays
+        })
         .on_download(move |_webview, event| {
             match event {
                 DownloadEvent::Requested { url, destination } => {
@@ -408,4 +452,20 @@ fn main() {
                 _ => {}
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_smith_loads_in_the_window() {
+        let stays = |url: &str| is_smith(&Url::parse(url).unwrap(), 4100);
+        for url in ["http://127.0.0.1:4100/", "tauri://localhost", "http://tauri.localhost/", "about:srcdoc"] {
+            assert!(stays(url), "{url}");
+        }
+        for url in ["https://github.com/a/b/pull/1", "http://127.0.0.1:3000/", "http://127.0.0.1.evil.example:4100/", "file:///etc/hosts"] {
+            assert!(!stays(url), "{url}");
+        }
+    }
 }

@@ -571,6 +571,15 @@ export const App: React.FC = () => {
     }
   };
 
+  const handlePushWorktree = async (sessionId: string) => {
+    try {
+      const res = await fetch(`/api/v1/sessions/${sessionId}/worktree/push`, { method: 'POST' });
+      return await res.json();
+    } catch (err: any) {
+      return { success: false, message: err.message };
+    }
+  };
+
   const handleDiscardWorktree = async (sessionId: string) => {
     try {
       const res = await fetch(`/api/v1/sessions/${sessionId}/worktree/discard`, { method: 'POST' });
@@ -693,6 +702,7 @@ export const App: React.FC = () => {
               onCancelTurn={turnId => boardAction(`/turns/${turnId}/cancel`, 'POST')}
               onSetMinTier={handleSetMinTier}
               onMergeWorktree={handleMergeWorktree}
+              onPushWorktree={handlePushWorktree}
               onDiscardWorktree={handleDiscardWorktree}
               onOpenNewSession={() => setIsNewSessionOpen(true)}
               filesView={filesView}

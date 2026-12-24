@@ -73,16 +73,18 @@ const definitions: Tool[] = [
   { name: 'worktree_diff', description: 'Read the session worktree diff.', schema: z.object(session).strict(), route: sessionRoute('/worktree/diff') },
   { name: 'worktree_commit', description: 'Commit changes in the session worktree when explicitly requested.', schema: z.object({ ...session, message: text }).strict(), method: 'POST', route: sessionRoute('/worktree/commit'), body: a => ({ message: a.message }) },
   { name: 'worktree_merge', description: 'Merge the session branch into its base branch. Changes the local repository; only use on an explicit merge request.', schema: z.object(session).strict(), method: 'POST', route: sessionRoute('/worktree/merge') },
+  { name: 'worktree_branch', description: 'Whether the session branch is merged into its base branch and pushed to its remote, as the local repository knows it.', schema: z.object(session).strict(), route: sessionRoute('/worktree/branch') },
+  { name: 'worktree_push', description: 'Push the session branch to its remote, never by force. Publishes the work; only use on an explicit push request.', schema: z.object(session).strict(), method: 'POST', route: sessionRoute('/worktree/push') },
   { name: 'worktree_discard', description: 'Discard uncommitted changes in the session worktree (reset to its last commit and delete untracked files). The worktree, branch and commits stay. Only use on an explicit discard request.', schema: z.object(session).strict(), method: 'POST', route: sessionRoute('/worktree/discard') }
 ];
 
 /**
- * What a board worker may call. Answering questions, merging, discarding and changing the team
+ * What a board worker may call. Answering questions, merging, pushing, discarding and changing the team
  * or its goal are the user's decisions; a worker that could make them would bypass the board.
  */
 const WORKER_TOOLS = new Set([
   'folders_list', 'branches_list', 'models_list', 'sessions_list', 'session_get', 'board_read',
-  'catalog_list', 'customizations_get', 'mcp_connection', 'mcp_test', 'worktree_diff'
+  'catalog_list', 'customizations_get', 'mcp_connection', 'mcp_test', 'worktree_diff', 'worktree_branch'
 ]);
 
 export type SmithRole = 'user' | 'worker';
@@ -105,7 +107,7 @@ export async function callSmithTool(name: string, input: unknown, context: ToolC
   const response = await fetch(`${smithBaseUrl()}/api/v1${tool.route(args, context)}`, {
     method, headers: { 'Content-Type': 'application/json' },
     body: ['GET', 'DELETE'].includes(method) ? undefined : JSON.stringify(tool.body?.(args, context) || {}),
-    signal: AbortSignal.timeout(name === 'skill_install' ? 90000 : 45000)
+    signal: AbortSignal.timeout(name === 'worktree_push' ? 130000 : name === 'skill_install' ? 90000 : 45000)
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || `Smith returned HTTP ${response.status}`);

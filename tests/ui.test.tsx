@@ -13,7 +13,8 @@ import { PatchView } from '../src/client/components/FilesPanel.tsx';
 import { Sidebar } from '../src/client/components/Sidebar.tsx';
 import { newsIn } from '../src/client/notifications.ts';
 import { MarkdownContent } from '../src/client/components/MarkdownContent.tsx';
-import { GoalChat } from '../src/client/components/GoalChat.tsx';
+import { externalUrl } from '../src/client/links.ts';
+import { BranchActions, GoalChat } from '../src/client/components/GoalChat.tsx';
 import { NewSessionModal } from '../src/client/components/NewSessionModal.tsx';
 import { Board, emptyBoard } from '../src/server/board.ts';
 import { BoardLogEntry, TurnRecord } from '../src/shared/board.ts';
@@ -167,6 +168,7 @@ describe('GoalChat', () => {
     onResume: noop,
     onSetMinTier: asyncNoop,
     onMergeWorktree: async () => ({}),
+    onPushWorktree: async () => ({}),
     onDiscardWorktree: async () => ({}),
     onOpenNewSession: noop
   };
@@ -234,6 +236,33 @@ describe('GoalChat', () => {
         `<!doctype html><html><head><meta charset="utf-8"><title>Smith preview</title><style>${css}</style></head><body><div class="flex h-screen w-screen bg-zinc-950 text-zinc-100 overflow-hidden font-sans"><main class="flex-1 overflow-hidden flex flex-col">${html}</main></div></body></html>`
       );
     }
+  });
+});
+
+describe('Branch actions', () => {
+  const summary = { branch: 'smith/feature', baseBranch: 'main', totalAdditions: 1, totalDeletions: 0, changedFilesCount: 1, files: [], canMergeCleanly: true };
+  const render = (state: any) => renderToStaticMarkup(<BranchActions summary={summary} state={state} busy={null} onRun={noop} />);
+
+  it('says what is done in place of its button', () => {
+    const open = render({ base: 'main', mergedInto: null, remote: 'origin', pushed: false });
+    expect(open.match(/<button/g)).toHaveLength(2);
+    const done = render({ base: 'main', mergedInto: 'main', remote: 'origin', pushed: true });
+    expect(done).not.toContain('<button');
+    expect(done).toContain('Merged into main');
+    expect(done).toContain('Pushed to origin');
+  });
+
+  it('offers no push without a remote', () => {
+    expect(render({ base: 'main', mergedInto: null, remote: null, pushed: false })).not.toContain('Push');
+  });
+});
+
+describe('Links', () => {
+  it('lead out of Smith only to other sites', () => {
+    const page = 'http://127.0.0.1:4100/';
+    expect(externalUrl('https://github.com/a/b/pull/1', page)).toBe('https://github.com/a/b/pull/1');
+    expect(externalUrl('http://127.0.0.1:3000/', page)).toBe('http://127.0.0.1:3000/');
+    for (const href of ['#top', '/api/v1/health', 'docs/x.md', 'javascript:alert(1)', 'file:///etc/hosts']) expect(externalUrl(href, page)).toBeNull();
   });
 });
 
