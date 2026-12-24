@@ -1,7 +1,7 @@
 cask "smith" do
   arch arm: "aarch64", intel: "x64"
 
-  version "0.8.1"
+  version "0.8.2"
   sha256 arm:   "aba7ebcc10c7fecd93ab722cfd878b406e917836dd7f9dc6b7dc117dffcb4ef7",
          intel: "7e9bfab2b22f51d53b9081764f289fb9cb104d90e248a39c0deba4d94e918d0d"
 

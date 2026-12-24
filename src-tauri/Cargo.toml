@@ -1,6 +1,6 @@
 [package]
 name = "smith"
-version = "0.8.1"
+version = "0.8.2"
 description = "Smith Desktop"
 authors = ["jeeyo <jeeyo@outlook.com>"]
 edition = "2021"
