@@ -7,6 +7,7 @@ vi.mock('dompurify', () => ({ default: { sanitize: (html: string) => html } }));
 vi.mock('mermaid', () => ({ default: { initialize: () => {}, render: async () => ({ svg: '' }) } }));
 
 import { BoardView, CardDetail } from '../src/client/components/BoardView.tsx';
+import { GoalProgress } from '../src/client/components/GoalProgress.tsx';
 import { findCommands } from '../src/client/components/CommandPalette.tsx';
 import { PatchView } from '../src/client/components/FilesPanel.tsx';
 import { Sidebar } from '../src/client/components/Sidebar.tsx';
@@ -96,6 +97,34 @@ describe('BoardView', () => {
   });
 });
 
+describe('GoalProgress', () => {
+  const show = (status: 'running' | 'paused') => {
+    const { board } = sampleBoard();
+    board.data.goal.status = status;
+    const result = { seconds: 2, output: 'boom' };
+    const pursuit = {
+      checks: ['npm ci', 'npm test', 'npm run lint'], protect: ['tests/**'], rounds: 10, minutes: 120, roundsLeft: 8, msLeft: 65 * 60_000,
+      history: [
+        { n: 0, startedAt: 1 },
+        { n: 1, startedAt: 2, request: 'Try the cache', results: [{ command: 'npm ci', passed: true, exitCode: 0, ...result }, { command: 'npm test', passed: false, exitCode: 1, ...result }] },
+        { n: 2, startedAt: 3 }
+      ]
+    };
+    return renderToStaticMarkup(<GoalProgress board={board.data} pursuit={pursuit} onStop={async () => null} />);
+  };
+
+  it('shows the round, what is left and how each check stands', () => {
+    const html = show('running');
+    expect(html).toContain('Round 2');
+    expect(html).toContain('8 more rounds · 1 h 5 min left');
+    expect(html.match(/aria-label="(Passes|Fails|Not run yet)"/g)).toEqual(['aria-label="Passes"', 'aria-label="Fails"', 'aria-label="Not run yet"']);
+    expect(html).toContain('tests/**');
+    expect(html).not.toContain('Stop here');
+  });
+
+  it('can be ended while it is paused', () => expect(show('paused')).toContain('Stop here'));
+});
+
 describe('CardDetail', () => {
   it('shows the thread and an answer box on a card that is waiting for the user', () => {
     const { board, ids } = sampleBoard();
@@ -131,7 +160,7 @@ describe('GoalChat', () => {
   };
   const handlers = {
     isSending: false,
-    onSendGoal: noop,
+    onSendGoal: async () => null,
     onAnswerCard: asyncNoop,
     onSetReviewMode: noop,
     onPause: noop,

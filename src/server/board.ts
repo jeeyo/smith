@@ -5,16 +5,20 @@ import {
   CardInput,
   CardPatch,
   CardState,
+  CheckResult,
   DEFAULT_REVIEW_LIMITS,
   DiffStat,
+  GoalTerms,
   HarnessId,
   LIMITS,
   Note,
   NoteKind,
   Peer,
   PeerId,
+  Pursuit,
   ReviewLimits,
   ReviewMode,
+  Round,
   SpecTasks,
   Tier
 } from '../shared/board.ts';
@@ -181,6 +185,9 @@ export interface SubmitInput {
   /** Verify cards only. */
   passed?: boolean;
 }
+
+const RESUME_OR_STOP = 'Resume to give it as much again, or stop here and keep what is finished.';
+const failure = (r: CheckResult) => (r.exitCode === undefined ? `was stopped after ${Math.round(r.seconds / 60)} minutes` : `exited with ${r.exitCode}`);
 
 export type SubmitOutcome =
   | { outcome: 'done' }
@@ -557,7 +564,7 @@ export class Board {
   // ---- goal -----------------------------------------------------------------------------
 
   /** Turns the task list at the end of an approved spec into cards. No agent is involved. */
-  startGoal(text: string, specPath: string | undefined, spec: SpecTasks | null) {
+  startGoal(text: string, specPath: string | undefined, spec: SpecTasks | null, terms?: Required<GoalTerms>) {
     this.data.goal = {
       text,
       specPath,
@@ -568,7 +575,11 @@ export class Board {
     this.data.counters.planEdits = 0;
     this.data.counters.turns = 0;
 
-    if (spec && spec.tasks.length > 0) {
+    if (terms) {
+      // Nothing is planned yet: the checks run first, to see where things stand.
+      const now = this.now();
+      this.data.goal.pursuit = { ...terms, history: [{ n: 0, startedAt: now }], roundsLeft: terms.rounds, msLeft: terms.minutes * 60_000, runningSince: now };
+    } else if (spec && spec.tasks.length > 0) {
       // Spec tasks may refer to each other by their own ids; map those to card ids.
       const idMap = new Map<string, string>();
       const created: Card[] = [];
@@ -602,6 +613,7 @@ export class Board {
     if (this.data.goal.status !== 'running') return;
     this.data.goal.status = 'paused';
     this.data.goal.pauseReason = reason;
+    this.clock(false);
     this.record('board', 'goal_paused', { reason });
   }
 
@@ -615,7 +627,175 @@ export class Board {
     for (const card of this.cards()) {
       if (card.state === 'ready') card.readySince = this.now();
     }
+    const pursuit = this.data.goal.pursuit;
+    if (pursuit && (pursuit.roundsLeft <= 0 || pursuit.msLeft <= 0)) {
+      pursuit.roundsLeft = pursuit.rounds;
+      pursuit.msLeft = pursuit.minutes * 60_000;
+    }
+    this.clock(!this.data.goal.waitingReason);
     this.record('user', 'goal_resumed');
+    // A round that was not checked goes on; after one that was, there is only the next.
+    if (pursuit?.history.at(-1)!.checkedAt && this.openCards().length === 0) this.startRound(pursuit);
+  }
+
+  // ---- goal mode ------------------------------------------------------------------------
+
+  /** Starts or stops the time a goal in Goal mode may take. */
+  private clock(run: boolean) {
+    const pursuit = this.data.goal.pursuit;
+    if (!pursuit) return;
+    const now = this.now();
+    if (pursuit.runningSince !== undefined) pursuit.msLeft -= now - pursuit.runningSince;
+    pursuit.runningSince = run ? now : undefined;
+  }
+
+  private msLeft(pursuit: Pursuit): number {
+    return pursuit.msLeft - (pursuit.runningSince === undefined ? 0 : this.now() - pursuit.runningSince);
+  }
+
+  /** Pauses a goal whose time is up. With no card open its checks decide first. */
+  stopIfOutOfTime() {
+    const pursuit = this.data.goal.pursuit;
+    if (this.data.goal.status !== 'running' || !pursuit || this.openCards().length === 0 || this.msLeft(pursuit) > 0) return;
+    this.pause(`${this.timeUp(pursuit)} Turns already running will finish. ${RESUME_OR_STOP}`);
+  }
+
+  private timeUp(pursuit: Pursuit): string {
+    return `The ${pursuit.minutes} minutes you gave the goal are used up, in round ${pursuit.history.at(-1)!.n}.`;
+  }
+
+  /** True when a round's work is finished and the checks say how the goal stands. */
+  checksDue(): boolean {
+    return this.data.goal.status === 'running' && !!this.data.goal.pursuit && this.openCards().length === 0;
+  }
+
+  checksStarted() {
+    this.data.goal.pursuit!.checkingSince = this.now();
+    this.record('board', 'checks_started');
+  }
+
+  /** The checks said nothing about the work, for example because a command does not exist. */
+  checksFailed(reason: string) {
+    this.data.goal.pursuit!.checkingSince = undefined;
+    if (this.data.goal.status !== 'running') return void this.record('board', 'checks_dropped');
+    this.pause(`The checks could not be run: ${reason}`);
+  }
+
+  /** Takes what the server found by running the checks on `commit`, and decides how the goal goes on. */
+  checksDone(commit: string, results: CheckResult[], protectedChanges: string[]) {
+    const pursuit = this.data.goal.pursuit!;
+    pursuit.checkingSince = undefined;
+    // Paused in the meantime: they run again once the goal is resumed.
+    if (this.data.goal.status !== 'running') return void this.record('board', 'checks_dropped');
+
+    pursuit.protectedAt ??= commit;
+    if (protectedChanges.length > 0) {
+      pursuit.protectedAt = commit;
+      this.pause(`Files you protected were changed without a card: ${protectedChanges.join(', ')}. Look at the changes on the branch. Resume accepts them and goes on.`);
+      return;
+    }
+
+    const round = pursuit.history.at(-1)!;
+    const before = pursuit.history.at(-2);
+    for (const earlier of pursuit.history) for (const result of earlier.results || []) result.output = undefined;
+    round.commit = commit;
+    round.results = results;
+    const passing = results.filter(r => r.passed).length;
+    const open = this.openCards().length > 0;
+
+    if (passing === results.length && !open) {
+      round.checkedAt = this.now();
+      const untouched = round.n === 0 && this.goalWork().length === 0;
+      this.completeGoal(
+        'board',
+        untouched
+          ? 'Every check passes already, so nothing was started. These checks cannot show when the goal is met: add one that fails now, or send the task with Build selected.'
+          : `Goal reached in round ${round.n}: ${results.length === 1 ? 'the check passes' : `all ${results.length} checks pass`}.`
+      );
+      return;
+    }
+
+    const failing = results.filter(r => !r.passed).map(r => `\`${r.command}\``).join(', ');
+    this.record('board', 'round_checked', {
+      detail: `${round.n === 0 ? 'Before any work' : `Round ${round.n}`}: ${passing} of ${results.length} checks pass.${failing ? ` Failing: ${failing}.` : ''}`
+    });
+    // Work was added while the checks ran; it belongs to this round, which is checked again after it.
+    if (open) return;
+    round.checkedAt = this.now();
+
+    if (before && before.commit === commit) {
+      this.pause(`Round ${round.n} changed nothing on the branch, so the checks would only fail again. Say what the team should try, resume for another attempt, or stop here and keep what is finished.`);
+    } else if (pursuit.roundsLeft <= 0) {
+      this.pause(`The team has used its ${pursuit.rounds} rounds and ${failing} still fails. ${RESUME_OR_STOP}`);
+    } else if (this.msLeft(pursuit) <= 0) {
+      this.pause(`${this.timeUp(pursuit)} ${RESUME_OR_STOP}`);
+    } else {
+      this.startRound(pursuit);
+    }
+  }
+
+  private nextRound(pursuit: Pursuit): Round {
+    const round: Round = { n: pursuit.history.at(-1)!.n + 1, startedAt: this.now() };
+    pursuit.history.push(round);
+    pursuit.roundsLeft -= 1;
+    this.data.counters.planEdits = 0;
+    return round;
+  }
+
+  /** Whichever peer claims the card decides what is tried next. */
+  private startRound(pursuit: Pursuit) {
+    const last = pursuit.history.at(-1)!;
+    const tried = pursuit.history.filter(r => r.n > 0).map(r => this.describeRound(pursuit, r));
+    const round = this.nextRound(pursuit);
+    const card = this.newCard(
+      {
+        kind: 'plan',
+        title: `Plan round ${round.n}`,
+        description: [
+          `The goal is not met yet. Find out why, then create the work cards for the next attempt with card_create. Give each card acceptance criteria, a file scope that does not overlap other cards, and its dependencies. Few cards are better than many: the checks run again after them. Submit this card with a summary of what this round tries and why; later rounds read it.`,
+          ...(last.results || []).filter(r => !r.passed).map(r => `\`${r.command}\` ${failure(r)}. The end of its output:\n${r.output || '(nothing)'}`),
+          tried.length > 0 ? `Tried so far. Do not repeat what did not help:\n${tried.join('\n')}` : ''
+        ].filter(Boolean).join('\n\n'),
+        acceptance: ['The cards address the reason the checks fail', 'No two cards that can run at the same time share files'],
+        fileScope: ['*']
+      },
+      'board'
+    );
+    round.planCardId = card.id;
+    this.record('board', 'round_started', { cardId: card.id, detail: `round ${round.n}`, plan: true });
+  }
+
+  private describeRound(pursuit: Pursuit, round: Round): string {
+    const next = pursuit.history.find(r => r.n === round.n + 1);
+    const cards = this.goalWork().filter(c => c.createdAt >= round.startedAt && c.createdAt < (next?.startedAt ?? Infinity) && c.state === 'done');
+    const plan = round.request ? `The user asked: ${round.request}` : this.data.cards[round.planCardId || '']?.result?.summary || '(no summary)';
+    const results = round.results ? `${round.results.filter(r => r.passed).length} of ${round.results.length} checks passed after it` : 'not checked';
+    return `- Round ${round.n}: ${plan}${cards.length > 0 ? ` Done: ${cards.map(c => `${c.id} ${c.title}`).join('; ')}.` : ''} Result: ${results}.`;
+  }
+
+  private completeGoal(actor: Actor, detail: string) {
+    this.clock(false);
+    this.data.goal.status = 'completed';
+    this.data.goal.pauseReason = undefined;
+    this.data.goal.waitingReason = undefined;
+    this.data.goal.waitingForReview = undefined;
+    this.data.goal.completedAt = this.now();
+    this.record(actor, 'goal_completed', { detail });
+  }
+
+  /** The user takes what there is and ends a paused goal. */
+  stopGoal() {
+    const pursuit = this.data.goal.pursuit;
+    if (this.data.goal.status !== 'paused' || !pursuit) throw new BoardError('bad_state', 'Only a paused goal of Goal mode can be stopped. Pause it first.');
+    for (const card of this.openCards()) {
+      card.state = 'cancelled';
+      card.owner = undefined;
+      card.updatedAt = this.now();
+      this.addNote(card, 'user', 'decision', 'Cancelled: the user stopped the goal.');
+    }
+    const checked = pursuit.history.filter(r => r.results).at(-1);
+    const stand = checked ? ` When last checked, after round ${checked.n}, ${checked.results!.filter(r => r.passed).length} of ${checked.results!.length} checks passed.` : '';
+    this.completeGoal('user', `You stopped the goal before it was reached.${stand} The finished work stays on the branch.`);
   }
 
   /** Notes that the goal is running but cannot move right now, without pausing it. */
@@ -623,11 +803,15 @@ export class Board {
     if (this.data.goal.waitingReason === reason) return;
     this.data.goal.waitingReason = reason;
     this.data.goal.waitingForReview = forReview || undefined;
+    // Waiting for a login or for the user is not time the team spent on the goal.
+    this.clock(!reason && this.data.goal.status === 'running');
     this.record('board', reason ? 'goal_waiting' : 'goal_moving', { reason });
   }
 
   /** A request the user adds while a goal is under way becomes a card like any other. */
   createByUser(input: CardInput): Card {
+    const pursuit = this.data.goal.pursuit;
+    if (pursuit?.history.at(-1)!.checkedAt && this.data.goal.status !== 'completed') this.nextRound(pursuit).request = input.title;
     const card = this.newCard({ ...input, kind: 'work' }, 'user');
     this.record('user', 'created', { cardId: card.id, detail: card.title, plan: true });
     return card;
@@ -855,7 +1039,8 @@ export class Board {
       }
     }
 
-    if (card.kind === 'plan' && !this.goalWork().some(c => c.state !== 'cancelled')) {
+    const planned = this.goalWork(this.data.goal.pursuit?.history.at(-1)!.startedAt);
+    if (card.kind === 'plan' && !planned.some(c => c.state !== 'cancelled')) {
       throw new BoardError(
         'invalid',
         'There are no work cards yet, so this goal has no plan. Create them with card_create first. If the goal is already met or cannot be planned, use ask_user to tell the user.'
@@ -924,8 +1109,7 @@ export class Board {
   }
 
   /** The work cards of the current goal; the board also keeps those of earlier goals. */
-  private goalWork(): Card[] {
-    const since = this.data.goal.startedAt ?? 0;
+  private goalWork(since = this.data.goal.startedAt ?? 0): Card[] {
     return this.cards().filter(c => c.kind === 'work' && c.createdAt >= since);
   }
 
@@ -1443,7 +1627,8 @@ export class Board {
 
   /** When every card is finished, the board asks for one final verification. */
   ensureVerifyCard(): Card | null {
-    if (this.data.goal.status !== 'running') return null;
+    // In Goal mode the server runs the checks itself.
+    if (this.data.goal.status !== 'running' || this.data.goal.pursuit) return null;
     const cards = this.cards();
     if (cards.length === 0 || this.openCards().length > 0) return null;
     if (!this.goalWork().some(c => c.state === 'done')) {

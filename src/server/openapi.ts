@@ -268,7 +268,27 @@ export const openApiSpec = {
     },
     "/sessions/{id}/goal": {
       "post": {
-        "summary": "Send user input: talk to a worker by tagging it (@claude-1), start a goal, answer the team, resume, or add a card. Body: goal, mode (build, plan or ask), file ({name, text})",
+        "summary": "Send user input: talk to a worker by tagging it (@claude-1), start a goal, answer the team, resume, or add a card. Body: goal, mode (build, plan, goal or ask), file ({name, text}), and with mode goal: until ({checks, protect, rounds, minutes}), the commands that must succeed and the limits",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/sessions/{id}/goal/stop": {
+      "post": {
+        "summary": "End a paused goal of Goal mode before its checks pass. Finished work stays on the branch",
         "responses": {
           "200": {
             "description": "OK"
@@ -832,7 +852,7 @@ const integrationPaths: Record<string, unknown> = {
   '/system/cli-tools': { get: { summary: 'MCP servers and skills configured in the agent CLIs, as each sees them in a repository', parameters: [{ name: 'path', in: 'query', required: true, schema: { type: 'string' } }, { name: 'agents', in: 'query', description: 'Comma-separated CLIs; every installed one by default', schema: { type: 'string' } }, { name: 'refresh', in: 'query', schema: { type: 'boolean' } }], responses: { '200': { description: 'Names, descriptions and sources per CLI, without commands or credentials' }, '400': { description: 'Not a repository, or an unknown CLI' } } } },
   '/customizations/mcp': { post: { summary: 'Register a stdio or Streamable HTTP MCP server', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['id', 'name'], properties: { id: { type: 'string' }, name: { type: 'string' }, transport: { type: 'string', enum: ['stdio', 'http'] }, command: { type: 'string' }, args: { type: 'array', items: { type: 'string' } }, env: { type: 'object', additionalProperties: { type: 'string' } }, url: { type: 'string' }, headers: { type: 'object', additionalProperties: { type: 'string' } }, auth: { type: 'string', enum: ['none', 'oauth'] }, oauth: { type: 'object', properties: { clientId: { type: 'string' }, clientSecret: { type: 'string' }, scope: { type: 'string' } } } } } } } }, responses: { '201': { description: 'Registered server with secrets masked' }, '400': { description: 'Invalid definition' }, '409': { description: 'Duplicate id' } } } },
   '/customizations/skills/install': { post: { summary: 'Import a complete skill package and optionally enable it in a session', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['source'], properties: { source: { type: 'string', description: 'Local directory/SKILL.md, Markdown URL or repository/subfolder URL' }, sessionId: { type: 'string' } } } } } }, responses: { '201': { description: 'Installed skill and local bundle path' }, '400': { description: 'Invalid or inaccessible skill package' } } } },
-  '/tasks': { post: { summary: 'Give a task to a saved team or to agents named here; it gets a session of its own', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['task', 'repoPath'], properties: { task: { type: 'string' }, repoPath: { type: 'string' }, branch: { type: 'string', description: 'An existing branch to continue on' }, baseBranch: { type: 'string' }, team: { type: 'string', description: 'Id or name of a saved team' }, agents: { type: 'array', items: { type: 'object' } }, tools: { type: 'object', description: 'Per CLI, the MCP servers and skills used' }, reviewMode: { type: 'string', enum: ['fast', 'normal', 'thorough'] }, mode: { type: 'string', enum: ['build', 'ask'] }, name: { type: 'string' } } } } } }, responses: { '201': { description: 'The task, started' }, '400': { description: 'Unknown team, repository or branch, or an unusable task list' } } } },
+  '/tasks': { post: { summary: 'Give a task to a saved team or to agents named here; it gets a session of its own', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['task', 'repoPath'], properties: { task: { type: 'string' }, repoPath: { type: 'string' }, branch: { type: 'string', description: 'An existing branch to continue on' }, baseBranch: { type: 'string' }, team: { type: 'string', description: 'Id or name of a saved team' }, agents: { type: 'array', items: { type: 'object' } }, tools: { type: 'object', description: 'Per CLI, the MCP servers and skills used' }, reviewMode: { type: 'string', enum: ['fast', 'normal', 'thorough'] }, mode: { type: 'string', enum: ['build', 'ask'] }, until: { type: 'object', description: 'Work in rounds until these commands succeed', required: ['checks'], properties: { checks: { type: 'array', items: { type: 'string' } }, protect: { type: 'array', items: { type: 'string' } }, rounds: { type: 'integer' }, minutes: { type: 'integer' } } }, name: { type: 'string' } } } } } }, responses: { '201': { description: 'The task, started' }, '400': { description: 'Unknown team, repository or branch, or an unusable task list' } } } },
   '/tasks/{id}': { get: { summary: 'State and result of a task', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'wait', in: 'query', description: 'Seconds to hold the answer while the team is working, at most 40', schema: { type: 'number' } }], responses: { '200': { description: 'State, questions, answers, cards, branch and changed files' }, '404': { description: 'Unknown task' } } } },
   '/tasks/{id}/messages': { post: { summary: 'Answer a question of the team, or send a follow-up', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['message'], properties: { message: { type: 'string' }, cardId: { type: 'string' }, mode: { type: 'string', enum: ['build', 'ask'] } } } } } }, responses: { '200': { description: 'The task as it stands' }, '400': { description: 'The message could not be used' }, '404': { description: 'Unknown task' } } } },
   '/mcp/oauth/callback': { get: { summary: 'Single-use OAuth callback with state verification', parameters: [{ name: 'state', in: 'query', required: true, schema: { type: 'string' } }, { name: 'code', in: 'query', schema: { type: 'string' } }], responses: { '200': { description: 'Authorization completed' }, '400': { description: 'Invalid, expired, replayed or rejected authorization' } } } }

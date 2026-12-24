@@ -37,6 +37,7 @@ Choose a mode above the message box:
 
 - **Build.** The team starts now.
 - **Plan.** Your strongest workers think it through with you first.
+- **Goal.** The team keeps trying until checks you give pass.
 - **Ask.** One strong worker answers. No files are changed.
 
 You can also drop a text file on the chat: the plan to build, a draft to discuss, or something to read, depending on the mode.
@@ -44,6 +45,24 @@ You can also drop a text file on the chat: the plan to build, a draft to discuss
 ### Planning together
 
 The workers of the highest tier speak one after another and share one draft. The chat shows the draft with the questions only you can answer. Reply as often as you like. Nothing is built until you press **Start implementing**; **Stop planning** drops the draft.
+
+### Working until a check passes
+
+**Build** does the work you describe once and verifies it. **Goal** is for an outcome that may take several attempts, such as getting a test suite to pass or finishing a migration. Beside the goal you give:
+
+- **Done when these succeed:** commands, one per line. The goal is met when all of them exit with 0.
+- **Don't touch:** files no worker may change, as paths or patterns such as `tests/**`. Protect whatever decides whether the checks pass: the tests, their configuration, and a script the checks call. `npm test` runs what `package.json` says, so a worker could otherwise change that too.
+- **Ask me after:** the rounds and minutes the team may use before it stops and asks you. Minutes count only while the team can work, not while it waits for you or for a login.
+
+Smith runs the checks itself; no worker reports on them. It runs them once before any work. If they pass already, nothing is started, because they cannot show when the goal is met. Otherwise a worker reads what failed and what was tried before, and plans the next round as a few cards. When those are merged, the checks run again.
+
+They run in a clean checkout of the session branch, so begin with the install command if they need one, such as `npm ci`. What Git ignores is kept there from round to round. They run without a shell: `&&`, pipes and variables belong in a script. A check that runs for 30 minutes has failed.
+
+Above the board you see the round, the checks and what is left. **Show rounds** lists what each round tried and the output of failing checks. The goal pauses when the rounds or minutes are used up, when a round changed nothing, when a check cannot be started, or when a protected file changed without a card. Then:
+
+- **Resume** goes on. If the rounds or minutes were used up, the team gets as many again.
+- A message from you becomes the next round.
+- **Stop here** ends the goal. What is finished stays on the branch.
 
 ### Specs with a task list
 
@@ -122,7 +141,7 @@ You can change the mode at any time; it applies to cards submitted afterwards. W
 
 In a team of mixed tiers, a review is kept for up to five minutes for a free worker of at least the author's tier. If none is free, or none takes it in that time, any worker but the author may do it.
 
-In every mode a worker runs the verify commands at the end. The goal is complete when they pass; otherwise the team continues.
+In every review mode a worker runs the verify commands at the end; in Goal mode Smith runs your checks instead. The goal is complete when they pass; otherwise the team continues.
 
 ## 7. When the team needs you
 

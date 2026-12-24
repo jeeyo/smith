@@ -3,8 +3,9 @@ import { Send, GitMerge, Trash2, FileCode, CheckCircle2, HelpCircle, PauseCircle
 import { ChatFile, ChatMode, GoalChatMessage, MessageArtifact, ReviewComment, Session, WorktreeDiffSummary } from '../../shared/types.ts';
 import { TurnStatus } from './TurnStatus.tsx';
 import { groupTags, Taggable } from '../../shared/mentions.ts';
-import { BoardData, BoardLogEntry, DEFAULT_TIER, ReviewMode, Tier, TurnRecord } from '../../shared/board.ts';
+import { BoardData, BoardLogEntry, DEFAULT_TIER, GoalTerms, ReviewMode, Tier, TurnRecord } from '../../shared/board.ts';
 import { ArtifactPreview } from './ArtifactPreview.tsx';
+import { EMPTY_TERMS, GoalTermsForm, TermsDraft, toTerms } from './GoalTermsForm.tsx';
 import { MarkdownContent } from './MarkdownContent.tsx';
 import { BoardView, peerTint } from './BoardView.tsx';
 import { FilesPanel, FilesView } from './FilesPanel.tsx';
@@ -18,7 +19,9 @@ interface GoalChatProps {
   runningTurns: TurnRecord[];
   recentTurns: TurnRecord[];
   isSending: boolean;
-  onSendGoal: (goal: string, mode?: ChatMode, file?: ChatFile) => void;
+  /** Returns what went wrong, or null. */
+  onSendGoal: (goal: string, mode?: ChatMode, file?: ChatFile, until?: GoalTerms) => Promise<string | null>;
+  onStopGoal?: () => Promise<string | null>;
   /** Approves the draft plan, or leaves plan mode. Returns what went wrong, if anything. */
   onPlan?: (action: 'start' | 'stop') => Promise<string | null>;
   onAnswerCard: (cardId: string, answer: string) => Promise<void>;
@@ -133,8 +136,9 @@ const KIND_ICON: Partial<Record<NonNullable<GoalChatMessage['kind']>, React.Reac
 };
 
 const MODES: Array<{ id: ChatMode; label: string; hint: string }> = [
-  { id: 'build', label: 'Build', hint: 'The team starts on it now. Send a goal, or a finished plan.' },
+  { id: 'build', label: 'Build', hint: 'The team starts on it now. Send a task, or a finished plan.' },
   { id: 'plan', label: 'Plan', hint: 'Think it through with your strongest workers first. Nothing is built until you approve.' },
+  { id: 'goal', label: 'Goal', hint: 'The team keeps trying, round after round, until the checks you give pass.' },
   { id: 'ask', label: 'Ask', hint: 'Get an answer: a review, an explanation, a summary. No files are changed.' }
 ];
 
@@ -170,6 +174,7 @@ export const GoalChat: React.FC<GoalChatProps> = ({
   recentTurns,
   isSending,
   onSendGoal,
+  onStopGoal,
   onPlan,
   onAnswerCard,
   onSetReviewMode,
@@ -195,6 +200,7 @@ export const GoalChat: React.FC<GoalChatProps> = ({
   const [choice, setChoice] = useState(0);
   const [chosenMode, setMode] = useState<ChatMode>('build');
   const [file, setFile] = useState<ChatFile | null>(null);
+  const [terms, setTerms] = useState<TermsDraft>(EMPTY_TERMS);
   const [notice, setNotice] = useState('');
   const [dropping, setDropping] = useState(false);
   const [deciding, setDeciding] = useState(false);
@@ -206,6 +212,7 @@ export const GoalChat: React.FC<GoalChatProps> = ({
   useEffect(() => {
     setMode('build');
     setFile(null);
+    setTerms(EMPTY_TERMS);
     setNotice('');
   }, [currentSession?.id]);
 
@@ -246,7 +253,7 @@ export const GoalChat: React.FC<GoalChatProps> = ({
   const suggestions = tagging === null ? [] : tagChoices(currentSession, team).filter(c => c.tag.toLowerCase().startsWith(tagging.toLowerCase()));
   const talk = board?.brainstorm;
   const underWay = status === 'running' || status === 'paused';
-  const mode = chosenMode === 'plan' && underWay ? 'build' : chosenMode;
+  const mode = (chosenMode === 'plan' && underWay) || (chosenMode === 'goal' && (underWay || talk)) ? 'build' : chosenMode;
   const lastPlan = messages.filter(m => m.kind === 'plan').at(-1);
 
   const attach = async (picked: File | undefined) => {
@@ -292,18 +299,29 @@ export const GoalChat: React.FC<GoalChatProps> = ({
       ? 'Answer the planners, or say what to change…'
       : mode === 'plan'
       ? 'What do you want to think through?'
+      : mode === 'goal'
+      ? 'What should be true in the end?'
       : status === 'idle' || status === 'completed'
-      ? 'A goal, or @ a worker to chat…'
+      ? 'A task, or @ a worker to chat…'
       : waiting.length === 1
       ? `Answer the team's question on ${waiting[0].id}…`
       : status === 'paused'
       ? 'Type "resume", or add a request for the team…'
       : 'A new card, or @ a worker to chat…';
 
-  const send = () => {
+  const send = async () => {
     const text = input.trim();
     if ((!text && !file) || isSending) return;
-    onSendGoal(text, mode, file || undefined);
+    if (mode === 'goal') {
+      // The checks may be refused; what was typed stays until they are not.
+      const problem = await onSendGoal(text, mode, file || undefined, toTerms(terms));
+      setNotice(problem || '');
+      if (problem) return;
+      setTerms(EMPTY_TERMS);
+      setMode('build');
+    } else {
+      void onSendGoal(text, mode, file || undefined).then(problem => problem && setNotice(problem));
+    }
     setInput('');
     setFile(null);
     setNotice('');
@@ -436,6 +454,7 @@ export const GoalChat: React.FC<GoalChatProps> = ({
             <button onClick={onWaiveReviews} className="px-3 py-1.5 rounded-lg bg-ink-0 shadow-soft font-medium">Merge without review</button>
           </div>
         )}
+        {mode === 'goal' && <GoalTermsForm value={terms} onChange={setTerms} />}
         {notice && <div role="alert" className="mb-1.5 px-1 text-[11.5px] text-rose-600">{notice}</div>}
         {file && (
           <div className="mb-1.5 inline-flex max-w-full items-center gap-1.5 rounded-lg bg-ink-100 px-2 py-1 text-[11.5px] text-ink-700">
@@ -444,7 +463,7 @@ export const GoalChat: React.FC<GoalChatProps> = ({
           </div>
         )}
         <div role="group" aria-label="What to do with the message" className="mb-1.5 flex items-center gap-1">
-          {MODES.filter(m => !talk || m.id !== 'build').filter(m => m.id !== 'plan' || !underWay).map(m => {
+          {MODES.filter(m => !talk || !['build', 'goal'].includes(m.id)).filter(m => !underWay || !['plan', 'goal'].includes(m.id)).map(m => {
             const on = m.id === (talk && mode === 'build' ? 'plan' : mode);
             return (
               <button key={m.id} onClick={() => setMode(m.id)} aria-pressed={on} title={m.hint} className={`px-2.5 py-1 rounded text-[11.5px] ${on ? 'bg-jade-100 text-jade-700 font-medium' : 'text-ink-500 hover:text-ink-800'}`}>
@@ -512,6 +531,7 @@ export const GoalChat: React.FC<GoalChatProps> = ({
       onSetReviewMode={onSetReviewMode}
       onPause={onPause}
       onResume={onResume}
+      onStopGoal={onStopGoal}
       onWaiveReviews={onWaiveReviews}
       onCancelTurn={onCancelTurn}
       onSetMinTier={onSetMinTier}

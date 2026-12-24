@@ -306,7 +306,7 @@ export interface MessageArtifact {
  * What the user wants from a message: work on the goal (build), think a goal through first
  * (plan), or an answer such as a review or an explanation (ask).
  */
-export type ChatMode = 'build' | 'plan' | 'ask';
+export type ChatMode = 'build' | 'plan' | 'goal' | 'ask';
 
 /** A text file the user drops into the chat. */
 export interface ChatFile {

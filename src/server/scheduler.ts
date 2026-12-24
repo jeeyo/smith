@@ -4,6 +4,7 @@ import { Board, WakeReason } from './board.ts';
 import { boardStore } from './board-store.ts';
 import { TurnHistory } from './turn-history.ts';
 import { boardTools } from './board-tools.ts';
+import { runChecks } from './checks.ts';
 import { workPrefix, worktreeManager } from './worktree-manager.ts';
 import { agreed, isPass, nextSpeaker, planners } from './brainstorm.ts';
 import { turnChanges } from './turn-changes.ts';
@@ -97,6 +98,8 @@ export class Scheduler extends EventEmitter {
   private stopped = false;
   /** Sessions being deleted. Removing their folders takes a while, and no turn may start meanwhile. */
   private forgotten: Set<string> = new Set();
+  /** Sessions whose goal is being checked now. */
+  private checks: Map<string, { abort: AbortController; ended: Promise<void> }> = new Map();
   private pending: Set<string> = new Set();
   private ticking: Set<string> = new Set();
   private timer?: NodeJS.Timeout;
@@ -153,6 +156,8 @@ export class Scheduler extends EventEmitter {
       for (const turn of turns.values()) turn.abort.abort();
     }
     this.running.clear();
+    for (const check of this.checks.values()) check.abort.abort();
+    this.checks.clear();
   }
 
   /** Asks for a pass over a session's board. Calls made close together are merged into one. */
@@ -182,9 +187,9 @@ export class Scheduler extends EventEmitter {
     return this.history.list(sessionId);
   }
 
-  /** True while any turn of the session is in flight. */
+  /** True while any turn of the session is in flight, or its goal is being checked. */
   isBusy(sessionId: string): boolean {
-    return (this.running.get(sessionId)?.size || 0) > 0;
+    return (this.running.get(sessionId)?.size || 0) > 0 || this.checks.has(sessionId);
   }
 
   /** Ends the turns of workers the user took off the team; others may take their cards at once. */
@@ -225,10 +230,13 @@ export class Scheduler extends EventEmitter {
   }
 
   /** Drops a deleted session, stopping its turns so they cannot write to its board again. */
-  forget(sessionId: string) {
+  forget(sessionId: string): Promise<void> {
     this.forgotten.add(sessionId);
     for (const turn of this.running.get(sessionId)?.values() || []) turn.abort.abort();
     this.running.delete(sessionId);
+    const check = this.checks.get(sessionId);
+    check?.abort.abort();
+    this.checks.delete(sessionId);
     this.history.delete(sessionId);
     this.rotation.delete(sessionId);
     for (const map of [this.stalledTurns, this.left]) {
@@ -236,6 +244,7 @@ export class Scheduler extends EventEmitter {
         if (key.startsWith(`${sessionId}:`)) map.delete(key);
       }
     }
+    return check?.ended || Promise.resolve();
   }
 
   /** The session's board, told which of its peers can run now. */
@@ -344,6 +353,7 @@ export class Scheduler extends EventEmitter {
 
       this.answerMessages(session, board, busy);
       this.plan(session, board, busy);
+      board.stopIfOutOfTime();
       if (board.data.goal.status !== 'running') return;
 
       for (const peer of board.activePeers()) {
@@ -388,7 +398,7 @@ export class Scheduler extends EventEmitter {
       board.escalateOrphans(stillIdle, hinted);
 
       if (running.size === 0 && board.data.goal.status === 'running') {
-        this.settle(board);
+        if (!this.check(session, board)) this.settle(board);
       } else if (Array.from(running).some(([id, t]) => !t.messages && !board.data.peers[id]?.failures)) {
         // Answering the user does not move the goal, and a worker that is only trying whether its
         // CLI works again may not either, so neither ends a wait.
@@ -397,6 +407,27 @@ export class Scheduler extends EventEmitter {
     } finally {
       this.ticking.delete(sessionId);
     }
+  }
+
+  /** In Goal mode, with a round's work finished: runs the checks and gives the board the results. */
+  private check(session: Session, board: Board): boolean {
+    if (!board.checksDue()) return false;
+    if (this.checks.has(session.id)) return true;
+    const abort = new AbortController();
+    board.setWaiting(undefined);
+    board.checksStarted();
+    const ended = runChecks(session, board.data.goal.pursuit!, abort.signal)
+      .then(
+        found => { if (!abort.signal.aborted) board.checksDone(found.commit, found.results, found.protectedChanges); },
+        err => { if (!abort.signal.aborted) board.checksFailed(err?.message || String(err)); }
+      )
+      .catch(err => console.error(`[scheduler] checks failed for ${session.id}:`, err))
+      .finally(() => {
+        if (this.checks.get(session.id)?.abort === abort) this.checks.delete(session.id);
+        this.poke(session.id);
+      });
+    this.checks.set(session.id, { abort, ended });
+    return true;
   }
 
   /** Nothing is running and nothing was started: work out why. */
@@ -734,6 +765,20 @@ export class Scheduler extends EventEmitter {
 // Turn prompt
 // ---------------------------------------------------------------------------------------
 
+/** In Goal mode: what decides that the goal is met. */
+function pursuitText(board: Board): string[] {
+  const pursuit = board.data.goal.pursuit;
+  if (!pursuit) return [];
+  return [
+    '',
+    '## When the goal is met',
+    'After each round of work Smith runs these commands itself, one after another, in a clean checkout of what is merged. The goal is met when all of them succeed:',
+    ...pursuit.checks.map(c => `- ${c}`),
+    'Make them succeed by doing what the goal asks. Never weaken, skip or special-case what they test, nor the scripts and settings they use, and reject work that does.',
+    ...(pursuit.protect.length > 0 ? [`The user protected these files, and card_submit refuses changes to them: ${pursuit.protect.join(', ')}`] : [])
+  ];
+}
+
 function threadText(card: Card): string {
   if (card.thread.length === 0) return '  (no notes yet)';
   return card.thread
@@ -879,6 +924,7 @@ export function buildTurnPrompt(session: Session, board: Board, peer: Peer, reas
     '## Goal',
     board.data.goal.text || '(no goal has been set yet)',
     board.data.goal.specPath ? `\nThe approved spec is at ${board.data.goal.specPath}. Read it. You may not change it.` : '',
+    ...pursuitText(board),
     '',
     '## Why you were woken',
     why,

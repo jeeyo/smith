@@ -19,6 +19,7 @@ Nobody leads the team. The agents plan on one shared board, claim cards, review 
 ## What it does
 
 - **Plan, build or ask.** Think a goal through with your strongest agents, have the team build it, or just get an answer.
+- **Keeps going until it is done.** Give a goal and the commands that prove it, and the team works in rounds until they pass. Smith runs them, not the agents.
 - **Keeps your checkout safe.** The team works in separate Git worktrees. Nothing reaches your branches until you merge, unless you ask it to continue on one.
 - **Checks its own work.** Agents review each other's cards, and every finished goal is verified with your project's own commands.
 - **Asks when it matters.** Questions come to you in the chat, with a desktop notification.
