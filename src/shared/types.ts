@@ -144,6 +144,8 @@ export interface WorktreeInfo {
   path: string;
   branch: string;
   baseBranch: string;
+  /** Set when the session continues a branch that was there before: the commit it was at. */
+  startCommit?: string;
   isClean: boolean;
   dirtyFiles: string[];
 }
@@ -204,9 +206,25 @@ export interface TeamPreset {
   tools: Partial<Record<HarnessId, { mcpServers: string[]; skills: string[] }>>;
 }
 
+/** The branches of a repository, as the new-session dialog and MCP clients see them. */
+export interface BranchList {
+  repoPath: string;
+  /** Checked out in the repository itself; empty if none is. */
+  current: string;
+  defaultBranch: string;
+  /** Where finished work usually goes, such as `main`; empty if there is no telling. */
+  mainBranch: string;
+  branches: string[];
+  /** Those a session can continue on. `openAt` is the worktree that has the branch checked out, which rules it out for now. */
+  existing: Array<{ name: string; openAt?: string }>;
+}
+
 export interface SessionCreateInput {
   name: string;
   repoPath: string;
+  /** An existing branch to continue on. Without it the session gets a new one, from baseBranch. */
+  branch?: string;
+  /** What a new branch starts from, or what an existing one is compared with. */
   baseBranch?: string;
   macroGoal?: string;
   /** Id or name of a saved team, for whatever of agents, reviewMode and off is not given. */

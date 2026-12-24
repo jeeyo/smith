@@ -4,7 +4,7 @@ import { Board, WakeReason } from './board.ts';
 import { boardStore } from './board-store.ts';
 import { TurnHistory } from './turn-history.ts';
 import { boardTools } from './board-tools.ts';
-import { worktreeManager } from './worktree-manager.ts';
+import { workPrefix, worktreeManager } from './worktree-manager.ts';
 import { agreed, isPass, nextSpeaker, planners } from './brainstorm.ts';
 import { turnChanges } from './turn-changes.ts';
 import { sessionChat } from './session-chat.ts';
@@ -608,7 +608,7 @@ export class Scheduler extends EventEmitter {
     }
     if (await boardTools.isManaged(session)) {
       try {
-        return { cwd: await worktreeManager.prepareLobby(session.repoPath, session.worktree.branch, peer.id), scratch: true };
+        return { cwd: await worktreeManager.prepareLobby(session.repoPath, session.worktree.branch, peer.id, workPrefix(session.worktree)), scratch: true };
       } catch (err) {
         console.warn(`[scheduler] no scratch checkout for ${peer.id}; starting in the session worktree:`, err);
       }
@@ -807,6 +807,7 @@ export function buildPlanningPrompt(session: Session, board: Board, peer: Peer):
     `You are @${peer.id}. The user wants to think a goal through before anything is built, and you plan it with them${others.length > 0 ? ` together with ${others.map(p => `@${p.id}`).join(', ')}, as equals. You speak one after another and read what the others said` : ''}.`,
     '',
     `Repository: you start in a scratch copy of it. Read whatever you need to give grounded advice. Change nothing: files written there are thrown away, and nothing is built until the user approves the plan.`,
+    ...earlierWork(session),
     `Workers who will carry the plan out: ${workers}`,
     '',
     '## The conversation',
@@ -834,6 +835,12 @@ export function buildPlanningPrompt(session: Session, board: Board, peer: Peer):
     'The text you end your turn with is posted in the conversation under your name. Keep it short and in the language of the user; do not paste the draft into it, they can open it.',
     conventions(session, peer)
   ].join('\n');
+}
+
+/** On a branch the user already had, "review this" means what is on it, which a peer cannot tell from the board. */
+function earlierWork({ worktree }: Session): string[] {
+  if (!worktree.startCommit) return [];
+  return [`The session continues the existing branch ${worktree.branch}, which had work on it before this goal. See all of it with: git diff ${worktree.baseBranch}...HEAD`];
 }
 
 /** The skills chosen for a peer, as its prompt states them. */
@@ -882,6 +889,7 @@ export function buildTurnPrompt(session: Session, board: Board, peer: Peer, reas
     `Team: ${team}`,
     `Repository: ${session.repoPath}`,
     `Session worktree (the merged result of finished cards): ${session.worktree.path}`,
+    ...earlierWork(session),
     ...(scratch
       ? ['You start in a scratch copy of the session branch. It is reset before your next turn and nothing written there is kept: claim a card first and make changes only in the directory card_claim gives you.']
       : []),

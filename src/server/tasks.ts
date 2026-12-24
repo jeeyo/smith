@@ -26,6 +26,8 @@ const LOOK_AGAIN_MS = 300;
 export interface TaskInput {
   task: string;
   repoPath: string;
+  /** An existing branch to continue on, instead of a new one from baseBranch. */
+  branch?: string;
   baseBranch?: string;
   /** Id or name of a saved team. */
   team?: string;
@@ -55,6 +57,7 @@ export async function assignTask(input: TaskInput): Promise<Session> {
   const session = await createSession({
     name: isText(input.name) ? input.name : title.length > 50 ? `${title.slice(0, 49)}…` : title,
     repoPath: input.repoPath,
+    branch: input.branch,
     baseBranch: input.baseBranch,
     team: input.team,
     agents: input.agents,

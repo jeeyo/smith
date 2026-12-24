@@ -10,12 +10,24 @@ A session is a team of workers with its own Git worktree and branch. Create one 
 
 ![The new-session dialog: name, repository, workers with tiers, and review mode](images/new-session.png)
 
-- **Repository and base branch.** Smith creates the branch `smith/<name>-<id>` and a worktree under `.worktrees/` in the repository. Your own checkout stays as it is until you merge.
+- **Repository.** The session gets a worktree under `.worktrees/` in it. Your own checkout stays as it is until you merge.
+- **Work on.** Either of:
+  - **A new branch**, `smith/<name>-<id>`, made from the base branch you choose.
+  - **An existing branch**, to review it, fix it or carry on with it. See below.
 - **Workers.** Each is a CLI and a model. The models come from the CLI itself, so update the CLI to get newer ones; if it gives no list, type the model. You can add several on the same CLI, but workers on the same CLI and model share one subscription limit.
 - **Tier.** How capable the worker's model is, from 1 to 3. It only matters when you mix strong and weak models: a card can require a minimum tier, and reviews go to a worker of at least the author's tier if one is free. Every worker starts at 2, so set it yourself.
 - **MCP servers and skills.** Smith lists what your CLIs have configured. Nothing is picked at first; pick what this session needs and the workers go without the rest. Your CLI configuration is not changed.
 - **Review mode.** See section 6.
 - **Team.** Choose **Save as a new team** to keep this combination under a name. Later changes in the dialog apply to that session only, unless you choose **Save changes**.
+
+### Working on an existing branch
+
+Choose the branch and what to compare it with, usually `main`. **This branch** in the files panel then shows everything on it from the start, and the workers are told where to look, so you can ask for a review right away.
+
+- **Finished cards are committed straight to the branch**, not to one you merge later. The files panel names the commit the session started from, in case you want to go back to it.
+- Git allows a branch to be checked out in one place only. If you have it open yourself, switch to another branch first. You can check it out again once the session is deleted; the commits stay.
+- A branch that only the remote has, such as `origin/feat/x`, gets a local one that tracks it. Smith does not pull or push.
+- The main branch cannot be chosen. Start a new branch from it instead.
 
 The sidebar shows which sessions want something from you: **Needs you**, **Plan ready**, **Paused** or **Finished**. **Clean up** selects finished sessions with nothing left to merge, for you to look over and delete. Deleting a session removes its worktrees and board but keeps its branch.
 

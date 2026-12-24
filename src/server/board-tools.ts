@@ -4,7 +4,7 @@ import { Board, BoardError } from './board.ts';
 import { boardStore } from './board-store.ts';
 import { getSession } from './session-store.ts';
 import { planners } from './brainstorm.ts';
-import { worktreeManager } from './worktree-manager.ts';
+import { workPrefix, worktreeManager } from './worktree-manager.ts';
 import { turnChanges } from './turn-changes.ts';
 import { Card, CardInput, CardPatch, LIMITS, PeerId } from '../shared/board.ts';
 import { Session } from '../shared/types.ts';
@@ -221,8 +221,8 @@ function specRepoPath(session: Session, specPath: string | undefined): string | 
 }
 
 function cardBranchName(session: Session, card: Card): string {
-  // "<session branch>--<card id>": a branch cannot live under another branch's name in git.
-  return `${session.worktree.branch}--${card.id}`;
+  // "<prefix>--<card id>": a branch cannot live under another branch's name in git.
+  return `${workPrefix(session.worktree)}--${card.id}`;
 }
 
 const HANDS_ON = new Set(['card_submit', 'card_release', 'card_block', 'card_split', 'card_cancel', 'card_delegate', 'ask_user']);
@@ -543,7 +543,7 @@ export class BoardTools {
     if (!boardStore.has(session.id)) return;
     const board = boardStore.get(session.id);
     try {
-      await worktreeManager.removeLobbies(session.repoPath, session.worktree.branch);
+      await worktreeManager.removeLobbies(session.repoPath, workPrefix(session.worktree));
     } catch (err) {
       console.warn(`Could not remove the scratch worktrees of ${session.id}:`, err);
     }

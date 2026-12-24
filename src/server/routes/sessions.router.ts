@@ -79,7 +79,12 @@ export async function createSession(input: SessionCreateInput): Promise<Session>
   input = { ...input, name: input.name.trim(), repoPath: localPath(input.repoPath.trim()) };
   const branches = await listBranches(input.repoPath);
   input = await withTeam(input, input.repoPath);
-  const baseBranch = input.baseBranch || branches.defaultBranch;
+  if (input.branch !== undefined && (typeof input.branch !== 'string' || !input.branch.trim())) throw new Error('branch must name an existing branch.');
+  const existing = input.branch?.trim();
+  // Compared with the branch that happens to be checked out, an existing one could show nothing.
+  const baseBranch = input.baseBranch || (existing ? branches.mainBranch : branches.defaultBranch);
+  if (existing && existing === branches.mainBranch) throw new Error(`"${existing}" is the main branch of this repository, and a session does not commit to it directly. Start a new branch from it instead.`);
+  if (existing && !baseBranch) throw new Error('Say in baseBranch which branch to compare it with.');
   if (!baseBranch) throw new Error('The repository needs at least one committed branch.');
 
   const sessionId = `smith-${Date.now()}-${uuidv4().substring(0, 6)}`;
@@ -95,7 +100,9 @@ export async function createSession(input: SessionCreateInput): Promise<Session>
   };
   const problems = customizationProblems(customizations);
   if (problems.length) throw new Error(problems.join(' '));
-  const worktree = await worktreeManager.createWorktree(input.repoPath, branchName, baseBranch);
+  const worktree = existing
+    ? await worktreeManager.openBranch(input.repoPath, existing, baseBranch, sessionId.slice(-6))
+    : await worktreeManager.createWorktree(input.repoPath, branchName, baseBranch);
 
   const session: Session = {
     id: sessionId,

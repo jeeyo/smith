@@ -546,6 +546,7 @@ export const GoalChat: React.FC<GoalChatProps> = ({
               key={currentSession.id}
               sessionId={currentSession.id}
               baseBranch={currentSession.worktree?.baseBranch || 'main'}
+              continued={currentSession.worktree?.startCommit ? { branch: currentSession.worktree.branch, startCommit: currentSession.worktree.startCommit } : undefined}
               recentTurns={recentTurns}
               plan={talk?.plan}
               view={filesView}
