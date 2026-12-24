@@ -156,6 +156,9 @@ describe('session customizations API', () => {
     const start = Date.now();
     while (!(seen['claude-1'] && seen['codex-1']) && Date.now() - start < 5000) await new Promise(r => setTimeout(r, 20));
     boardStore.get(id).pause('test finished');
+    // Pausing starts no more turns but leaves the running ones, which still need the repository.
+    while (scheduler.isBusy(id) && Date.now() - start < 10_000) await new Promise(r => setTimeout(r, 20));
+    expect(scheduler.isBusy(id)).toBe(false);
 
     expect(seen['claude-1'].extraMcpServers!.map(s => s.id)).toEqual(['smith', 'filesystem']);
     expect(seen['claude-1'].extraMcpServers![1].args).toContain(seen['claude-1'].cwd);
