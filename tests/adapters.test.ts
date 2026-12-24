@@ -43,7 +43,7 @@ describe('MCP handshake', () => {
 
     const list = await rpc(token, { jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const names = list.body.result.tools.map((t: any) => t.name);
-    expect(names).toHaveLength(15);
+    expect(names).toHaveLength(18);
     for (const tool of list.body.result.tools) {
       expect(tool.inputSchema.type).toBe('object');
       expect(tool.description.length).toBeGreaterThan(10);

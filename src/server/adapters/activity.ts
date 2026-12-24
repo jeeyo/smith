@@ -12,6 +12,9 @@ export function brief(text: string): string {
 
 const BOARD_TOOLS: Record<string, string> = {
   board_read: 'Read the board',
+  conversation_tail: 'Read the conversation',
+  conversation_grep: 'Search the conversation',
+  conversation_read: 'Read the conversation',
   plan_write: 'Write the plan',
   card_claim: 'Claim',
   card_submit: 'Hand in',

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { boardStore } from '../../src/server/board-store.ts';
+import { conversationGrep } from '../../src/server/conversation.ts';
 import { scheduler } from '../../src/server/scheduler.ts';
 import { sessionChat } from '../../src/server/session-chat.ts';
 import { GoalChatMessage } from '../../src/shared/types.ts';
-import { api, competent, createSession, makeRepo, runScript, setReady, start, take, task, until, untilCompleted, useServer } from './support.ts';
+import { api, competent, createSession, makeRepo, runScript, setReady, specText, start, take, task, until, untilCompleted, useServer } from './support.ts';
 
 /** The user tags a worker by name in the conversation, and that worker answers there. */
 
@@ -57,6 +58,32 @@ describe('Tagging a worker', () => {
     await until(() => prompts.length > 2, 'a work turn');
     boardStore.get(session.id).pause('checked');
     expect(prompts[2]).toContain('User: @claude-1 always indent with tabs');
+  });
+
+  it('is given a long earlier answer whole, also after a restart, and is told when something is left out', async () => {
+    const review = `${'A finding with its cause and fix.\n'.repeat(150)}The last finding.`;
+    const prompts: string[] = [];
+    runScript(async (_peer, _tool, request) => {
+      prompts.push(request.prompt);
+      return { ok: true, text: prompts.length === 1 ? review : 'x'.repeat(40_000) };
+    });
+    const session = await createSession(makeRepo(), [TWO[0]]);
+    await say(session.id, '@claude-1 review this branch');
+    await answers(session.id);
+    // Drops what is in memory, so the conversation is read from disk as after a restart.
+    sessionChat.forget(session.id);
+    await say(session.id, '@claude-1 fix them all');
+    await answers(session.id, 2);
+    expect(prompts[1]).toContain(review);
+    expect(prompts[1]).not.toMatch(/left out|cut here/);
+    expect(prompts[1]).toContain('without tagging a worker');
+
+    await say(session.id, '@claude-1 and now?');
+    await answers(session.id, 3);
+    expect(prompts[2]).toContain('[cut here: conversation_read with id 4 has all 40000 characters]');
+    // One long message does not push out what was said before it.
+    expect(prompts[2]).toContain(review);
+    expect(prompts[2].length).toBeLessThan(40_000);
   });
 
   it('waits for a busy worker, says so, and leaves its card alone', async () => {
@@ -123,5 +150,85 @@ describe('Tagging a worker', () => {
     expect(message.content).toContain('@claude-1');
     expect(boardStore.get(session.id).data.goal.status).toBe('idle');
     expect(turns).toBe(0);
+  });
+});
+
+describe('The conversation is one room', () => {
+  const post = (id: string, content: string, extra: Partial<GoalChatMessage> = {}) => sessionChat.post(id, { sender: 'user', kind: 'message', content, ...extra });
+
+  it('is shown to every worker that takes a card, but not to a reviewer', async () => {
+    const prompts: Array<{ peer: string; review: boolean; prompt: string }> = [];
+    runScript(async (peer, tool, request) => {
+      if (request.prompt.includes('Answer the user now')) return { ok: true, text: 'FINDING-ONE is a bug.' };
+      prompts.push({ peer: peer.id, review: /Card c\d+ \(review/.test(request.prompt), prompt: request.prompt });
+      return competent(peer, tool, request);
+    });
+    const session = await createSession(makeRepo({ 'docs/spec.md': specText([task('Fix', 'a.txt')]) }), TWO, 'thorough');
+    await say(session.id, '@claude-1 review this branch');
+    await answers(session.id);
+    await say(session.id, 'docs/spec.md');
+    await untilCompleted(boardStore.get(session.id));
+
+    const reviews = prompts.filter(p => p.review);
+    expect(reviews.length).toBeGreaterThan(0);
+    for (const { peer, prompt } of reviews) if (peer !== 'claude-1') expect(prompt).not.toContain('FINDING-ONE');
+    const others = prompts.filter(p => !p.review);
+    expect(others.length).toBeGreaterThan(0);
+    for (const { prompt } of others) {
+      expect(prompt).toContain('[2, answers 1] @claude-1: FINDING-ONE is a bug.');
+      expect(prompt).toContain('This is background.');
+    }
+  });
+
+  it('can be paged, searched and read in full by any worker, also while a goal is planned', async () => {
+    const session = await createSession(makeRepo(), TWO);
+    const asked = post(session.id, 'Look at the rates', { to: ['claude-1'] });
+    post(session.id, 'Unrelated');
+    const long = `${'a'.repeat(5000)} The FX outage erases it. ${'b'.repeat(20_000)}`;
+    post(session.id, long, { sender: 'agent', kind: 'reply', peer: 'claude-1', replyTo: [asked.id] });
+    post(session.id, 'fix (them');
+
+    const seen: Record<string, any> = {};
+    runScript(async (_peer, tool) => {
+      seen.tail = await tool('conversation_tail', { count: 2, before: 4 });
+      seen.grep = await tool('conversation_grep', { pattern: 'fx OUTAGE' });
+      seen.either = await tool('conversation_grep', { pattern: 'unrelated|(them' });
+      seen.none = await tool('conversation_grep', { pattern: 'nowhere' });
+      seen.empty = await tool('conversation_grep', { pattern: ' ' });
+      seen.read = await tool('conversation_read', { id: 3 });
+      seen.rest = await tool('conversation_read', { id: 3, start: seen.read.continueAt });
+      seen.missing = await tool('conversation_read', { id: 99 });
+      return { ok: true, text: 'PASS' };
+    });
+    await api('POST', `/sessions/${session.id}/goal`, { goal: 'Think it through', mode: 'plan' });
+    await until(() => !!seen.missing, 'the tools to be used');
+
+    expect(seen.tail.messages.map((m: any) => m.id)).toEqual([2, 3]);
+    expect(seen.tail.olderMessages).toBe(1);
+    expect(seen.tail.messages[1]).toMatchObject({ from: '@claude-1', answers: [1], fullLength: long.length });
+
+    // The match, its neighbours, and the question it answers although that is not next to it.
+    expect(seen.grep.messages.map((m: any) => m.id)).toEqual([1, 2, 3, 4]);
+    expect(seen.grep.messages.filter((m: any) => m.match).map((m: any) => m.id)).toEqual([3]);
+    expect(seen.grep.messages[2].text).toContain('The FX outage erases it.');
+    expect(seen.grep.messages[2].text.length).toBeLessThan(310);
+    expect(seen.either.matches).toBe(2);
+    expect(seen.none).toMatchObject({ matches: 0, messages: [] });
+    expect(seen.empty).toMatchObject({ isError: true, error: 'invalid' });
+
+    const whole = seen.read.message.text.replace(/…$/, '') + seen.rest.message.text.replace(/^…/, '');
+    expect(whole).toBe(long);
+    expect(seen.rest.continueAt).toBeUndefined();
+    expect(seen.read.around.map((m: any) => m.id)).toEqual([2, 4]);
+    expect(seen.missing).toMatchObject({ isError: true, error: 'not_found' });
+  });
+
+  it('reports the newest matches when there are many, and how to reach the others', async () => {
+    const session = await createSession(makeRepo(), [TWO[0]]);
+    for (let i = 1; i <= 25; i++) post(session.id, `rate ${i}`);
+    const first = conversationGrep(session.id, { pattern: 'rate' });
+    expect(first).toMatchObject({ matches: 10, olderMatches: 15 });
+    expect(first.messages.filter(m => 'match' in m).map(m => m.id)[0]).toBe(16);
+    expect(conversationGrep(session.id, { pattern: 'rate', before: 16 })).toMatchObject({ matches: 10, olderMatches: 5 });
   });
 });

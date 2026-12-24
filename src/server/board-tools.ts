@@ -2,6 +2,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { Board, BoardError, matchesScope } from './board.ts';
 import { boardStore } from './board-store.ts';
+import { conversationGrep, conversationRead, conversationTail } from './conversation.ts';
 import { getSession } from './session-store.ts';
 import { planners } from './brainstorm.ts';
 import { workPrefix, worktreeManager } from './worktree-manager.ts';
@@ -61,6 +62,32 @@ export const BOARD_TOOLS: ToolDefinition[] = [
     name: 'board_read',
     description: 'Read the board: every card on one line, the team, what you may claim, and proposals waiting for you. Pass cardId to also get that card in full with its thread.',
     inputSchema: { type: 'object', properties: { cardId: str('Card to return in full') } }
+  },
+  {
+    name: 'conversation_tail',
+    description: 'Read the latest messages of the chat between the user and the team, oldest first. Page back with before.',
+    inputSchema: {
+      type: 'object',
+      properties: { before: { type: 'number', description: 'Only messages older than this id' }, count: { type: 'number', description: 'How many, 10 unless given, at most 20' } }
+    }
+  },
+  {
+    name: 'conversation_grep',
+    description: 'Search the chat between the user and the team. Returns the newest matches, each with the messages around it and the one it answers, shortened. Open one in full with conversation_read.',
+    inputSchema: {
+      type: 'object',
+      properties: { pattern: str('Plain text to look for, in any case; not a regular expression. Separate alternatives with |'), before: { type: 'number', description: 'Only messages older than this id' } },
+      required: ['pattern']
+    }
+  },
+  {
+    name: 'conversation_read',
+    description: 'Read one message of the chat in full, by its id.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'number', description: 'Message id' }, start: { type: 'number', description: 'For a very long message: the continueAt of the previous answer' } },
+      required: ['id']
+    }
   },
   {
     name: 'card_claim',
@@ -249,6 +276,11 @@ export class BoardTools {
       const length = typeof a[field] === 'string' ? a[field].trim().length : 0;
       if (length > most) throw new BoardError('invalid', `${field} has ${length} characters and may have ${most}. Nothing was changed. Shorten it${field === 'summary' ? ' and put details in card notes' : ''}, then call ${name} again.`);
     }
+
+    // Reading the conversation is open to every peer at any time.
+    if (name === 'conversation_tail') return conversationTail(session.id, a);
+    if (name === 'conversation_grep') return conversationGrep(session.id, a);
+    if (name === 'conversation_read') return conversationRead(session.id, a);
 
     // After any of these the card's files may be someone else's, or gone.
     if (HANDS_ON.has(name)) await turnChanges.mark(session.id, peer, String(a.cardId));

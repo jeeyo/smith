@@ -93,6 +93,7 @@ A blocked card must name an open card it waits for, so that something will unblo
 `BOARD_TOOLS` in `src/server/board-tools.ts` is the list:
 
 - **Read:** `board_read`
+- **Read the chat:** `conversation_tail`, `conversation_grep`, `conversation_read`
 - **Work on a card:** `card_claim`, `card_note`, `card_submit`, `card_release`, `card_block`
 - **Change the plan:** `card_create`, `card_split`, `card_edit`, `card_cancel`, `card_delegate`, `proposal_answer`
 - **Review:** `review_verdict`
@@ -113,6 +114,8 @@ On every board change, turn end and timer tick:
 Peers idle at the same time are pointed at different cards, but may claim another. A peer that was twice shown an unchanged card and left it is not woken for it again. When every available peer has left a card, the user is asked.
 
 **A turn's prompt** holds the goal, the path of the spec, the reason for waking, one line per card, the full thread of the card in hand, and the rules. It grows with the number of cards, not with the discussion. A turn remembers nothing of earlier ones, so whatever matters must be written on a card: the board is the team's memory.
+
+**The chat is one room.** Every peer can read all of it, whoever a message was addressed to. The prompt carries the last 20 messages, newest first, within 30,000 characters for a turn that answers the user and 12,000 for one that works on a card, where the board's own notices are left out. What does not fit is named with its id, and the peer gets it with the conversation tools. The recent part is in the prompt because a peer looks up only what it knows to be missing. A reviewer is given only its own exchanges with the user, to keep a fresh view, but may look up the rest. The chat is background: the goal, the spec and the cards decide. Peers cannot post in it on their own, only answer the user, or they would keep each other talking.
 
 Two turns in a row without a board tool call count as a failure.
 

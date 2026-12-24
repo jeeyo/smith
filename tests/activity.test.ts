@@ -120,6 +120,7 @@ it('describes tools by what they are given', () => {
   expect(at('read', { filePath: '/etc/hosts' })).toBe('Read /etc/hosts');
   expect(at('Grep', { pattern: 'foo', path: 'src' })).toBe('Search for foo');
   expect(at('mcp__board__board_read', {})).toBe('Read the board');
+  expect(at('mcp__board__conversation_grep', { pattern: 'rate' })).toBe('Search the conversation');
   expect(at('mcp__plugin_x__draw', null)).toBe('Use draw');
   expect(brief(`\n ${'x'.repeat(200)}\nmore`)).toHaveLength(140);
 });

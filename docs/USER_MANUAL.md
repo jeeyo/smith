@@ -115,7 +115,7 @@ On a phone the chat and the board are two tabs, and the logo opens the session l
 
 ## 5. How the team works
 
-Workers run in short turns without memory of earlier ones, so what they learn is written on the cards. In a turn a worker can claim a card and do it, change the plan, hand a card on, or ask you something. Smith does not decide who does what; it enforces rules:
+Workers run in short turns without memory of earlier ones, so what they learn is written on the cards. The chat is shared: each worker is shown the recent part and can look up and search the rest, also what you and another worker said. In a turn a worker can claim a card and do it, change the plan, hand a card on, or ask you something. Smith does not decide who does what; it enforces rules:
 
 - One worker per card, one card per worker, and no overlapping file scopes.
 - Changes outside a card's file scope are refused.

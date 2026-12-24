@@ -8,6 +8,7 @@ import { runChecks } from './checks.ts';
 import { workPrefix, worktreeManager } from './worktree-manager.ts';
 import { agreed, isPass, nextSpeaker, planners } from './brainstorm.ts';
 import { turnChanges } from './turn-changes.ts';
+import { recentConversation, Room } from './conversation.ts';
 import { sessionChat } from './session-chat.ts';
 import { sessionStore } from './session-store.ts';
 import { issueTurnToken, onToolCall, revokeTurnToken } from './mcp-server.ts';
@@ -40,12 +41,11 @@ const MAX_STALLED_TURNS = 3;
 
 /** Times a peer may be shown an unchanged card and leave it before it is not woken for it again. */
 const MAX_LOOKS = 2;
-/** Conversation carried into a turn. */
-const CHAT_MESSAGES = 20;
-const CHAT_MESSAGE_CHARS = 1500;
+/** Conversation carried into a turn that answers the user, and into one that works on a card. */
+const ANSWER_ROOM: Room = { messages: 20, chars: 30_000, messageChars: 15_000 };
+const WORK_ROOM: Room = { messages: 20, chars: 12_000, messageChars: 6000 };
 /** In plan mode the conversation is the work, so much more of it is carried. */
-const PLANNING_MESSAGES = 80;
-const PLANNING_MESSAGE_CHARS = 8000;
+const PLANNING_ROOM: Room = { messages: 80, chars: 640_000, messageChars: 8000 };
 
 /** Changes when a card's files change; without a git worktree, when the card itself does. */
 async function progressMark(card: Card | undefined): Promise<string | undefined> {
@@ -808,15 +808,18 @@ function cardDetail(board: Board, card: Card): string {
     .join('\n');
 }
 
-/** What was said before this turn: everything for a turn that answers, only the peer's own exchanges for one that works. */
-function conversationText(sessionId: string, peerId: PeerId, reason: TurnReason): string {
-  const asking = reason.kind === 'message' ? new Set(reason.messages.map(m => m.id)) : undefined;
-  return sessionChat
-    .history(sessionId)
-    .filter(m => (asking ? !asking.has(m.id) : m.to?.includes(peerId) || (m.sender === 'agent' && m.peer === peerId)))
-    .slice(-CHAT_MESSAGES)
-    .map(m => `${speaker(m)}: ${m.content.slice(0, CHAT_MESSAGE_CHARS)}`)
-    .join('\n\n');
+/**
+ * What was said in the chat before this turn. Everybody hears the same conversation, except that
+ * a reviewer gets only its own exchanges, to judge the work with fresh eyes.
+ */
+function conversationText(sessionId: string, peerId: PeerId, reason: TurnReason, card?: Card): string {
+  if (reason.kind === 'message') {
+    const asking = new Set(reason.messages.map(m => m.id));
+    return recentConversation(sessionId, ANSWER_ROOM, m => !asking.has(m.id));
+  }
+  const own = (m: GoalChatMessage) => !!m.to?.includes(peerId) || m.peer === peerId;
+  // What the board announced is on the board.
+  return recentConversation(sessionId, WORK_ROOM, m => (m.sender === 'user' || m.sender === 'agent') && (card?.kind !== 'review' || own(m)));
 }
 
 function messageInstructions(board: Board, messages: GoalChatMessage[], held?: Card): string {
@@ -827,14 +830,12 @@ function messageInstructions(board: Board, messages: GoalChatMessage[], held?: C
     'The text you finish this turn with is posted to the user as your reply. Answer them directly and briefly, in their language. Read the board and the files first if the answer depends on them.',
     board.data.goal.status === 'running'
       ? 'If they ask for work or a change of plan, use the board tools: note it on the card it concerns, edit or claim a card, or create one. Then say what you did.'
-      : `The goal is ${board.data.goal.status}, so no card can be worked right now. Reading, reviewing, running commands and explaining need no card: do that now and give the whole result in your reply. If they ask for changes to files, tell them to ${board.data.goal.status === 'paused' ? 'resume the goal' : 'send it with Build selected, or with Plan to think it through first'}.`,
+      : `The goal is ${board.data.goal.status}, so no card can be worked right now. Reading, reviewing, running commands and explaining need no card: do that now and give the whole result in your reply. If they ask for changes to files, tell them to ${board.data.goal.status === 'paused' ? 'resume the goal' : 'send it without tagging a worker and with Build selected, or with Plan to think it through first; a message that tags a worker never starts work'}.`,
     held ? `You still hold ${held.id}. You do not have to finish it in this turn; you will be woken again to continue it.` : ''
   ]
     .filter(Boolean)
     .join('\n');
 }
-
-const speaker = (m: GoalChatMessage) => (m.sender === 'user' ? 'User' : m.sender === 'agent' ? `@${m.peer}` : 'Board');
 
 /** What a planner is told for its turn in plan mode. */
 export function buildPlanningPrompt(session: Session, board: Board, peer: Peer): string {
@@ -842,11 +843,7 @@ export function buildPlanningPrompt(session: Session, board: Board, peer: Peer):
   const others = planners(board).filter(p => p.id !== peer.id);
   const again = talk.seen[peer.id]?.round === talk.round;
   const settled = board.planSettled(peer.id);
-  const talkText = sessionChat
-    .history(session.id)
-    .slice(-PLANNING_MESSAGES)
-    .map(m => `${speaker(m)}: ${m.content.slice(0, PLANNING_MESSAGE_CHARS)}`)
-    .join('\n\n');
+  const talkText = recentConversation(session.id, PLANNING_ROOM);
   const workers = Object.values(board.data.peers).map(p => `@${p.id} (${p.harness} · ${p.model}, tier ${p.tier})`).join(', ');
   return [
     `You are @${peer.id}. The user wants to think a goal through before anything is built, and you plan it with them${others.length > 0 ? ` together with ${others.map(p => `@${p.id}`).join(', ')}, as equals. You speak one after another and read what the others said` : ''}.`,
@@ -916,7 +913,7 @@ export function buildTurnPrompt(session: Session, board: Board, peer: Peer, reas
     why = `There is work you may take. Suggested: ${cardId}${others.length > 0 ? ` (you could also take ${others.join(', ')})` : ''}. Claim one card with card_claim, do it, and submit it.`;
   }
 
-  const conversation = conversationText(session.id, peer.id, reason);
+  const conversation = conversationText(session.id, peer.id, reason, card);
 
   return [
     `You are @${peer.id}, one of the peers working as a team on a shared goal. Nobody is in charge. The team coordinates only through the board, which you reach with the "board" MCP tools (board_read, card_claim, card_submit and the rest; your client may show them with a prefix such as mcp__board__).`,
@@ -943,7 +940,7 @@ export function buildTurnPrompt(session: Session, board: Board, peer: Peer, reas
     card ? `## The card in hand\n${cardDetail(board, card)}` : '',
     '',
     '## How the team works',
-    '- You start every turn with no memory of earlier turns. What you know is this prompt, the spec, the files and the board. Before your turn ends, write anything the next reader needs as a card note or in your submit summary.',
+    '- You start every turn with no memory of earlier turns. What you know is this prompt, the spec, the files, the board and the chat, which you can look up with conversation_tail, conversation_grep and conversation_read. Before your turn ends, write anything the next reader needs as a card note or in your submit summary.',
     '- Claim a card before working on it. Hold one card at a time. Work only in the directory card_claim gives you, and only on files inside the card\'s scope.',
     '- Do not run git commit, merge, branch or checkout. card_submit commits your changes, checks them against the scope, and merges them or sends them for review.',
     '- If the plan is wrong, change it: card_create, card_split, card_edit, card_cancel. These need the planVersion shown above; if the plan has moved, call board_read and decide again. A change to a card another peer holds becomes a proposal for them to answer.',
@@ -955,7 +952,9 @@ export function buildTurnPrompt(session: Session, board: Board, peer: Peer, reas
     '- End your turn once your card is submitted, released, blocked or handed to the user, or when there is nothing useful for you to do.',
     `- A card you keep for ${MAX_STALLED_TURNS} turns in a row without changing any of its files goes back to the board. If you are stuck, release, block or split it, or ask the user.`,
     conventions(session, peer),
-    conversation ? `\n## ${reason.kind === 'message' ? 'The conversation so far' : 'What you and the user said to each other'}\n${conversation}` : '',
+    conversation
+      ? `\n## The conversation so far\n${reason.kind === 'message' ? '' : 'This is background. The goal, the spec and the cards say what to do, and a message to another worker is for that worker.\n\n'}${conversation}`
+      : '',
     reason.kind === 'message' ? `\n${messageInstructions(board, reason.messages, card)}` : ''
   ]
     .filter(line => line !== undefined)
