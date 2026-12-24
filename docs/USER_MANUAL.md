@@ -182,7 +182,7 @@ The download button in the top bar saves the session's whole conversation as a J
 
 ![A verified goal with the diff summary and the merge button](images/goal-complete.png)
 
-- **Merge into `<base>`** checks out the base branch in your repository and merges the session into it. A merge that conflicts is undone and reported.
+- **Merge into `<base>`** merges the session into its base branch. If the base is checked out somewhere, in your repository or in another session's worktree, Smith merges there; otherwise it first switches your repository to it. A merge that conflicts is undone and reported. If an unfinished merge is already there, Smith leaves it alone and says so. When the base is a remote's branch, such as `origin/main`, the merge goes into your local branch of that name, which Smith creates if you have none. Nothing is pushed.
 - **Discard uncommitted** resets uncommitted changes in the session's worktree.
 
 ## 11. Command palette and terminals

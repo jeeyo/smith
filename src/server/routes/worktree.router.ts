@@ -1,7 +1,8 @@
 import { Request, Response, Router } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import { getSession } from '../session-store.ts';
+import { getSession, sessionStore } from '../session-store.ts';
+import { inQueue } from '../board-tools.ts';
 import { worktreeManager } from '../worktree-manager.ts';
 import { scheduler } from '../scheduler.ts';
 import { ArtifactType, ChangeSet, MessageArtifact, Session } from '../../shared/types.ts';
@@ -259,11 +260,12 @@ worktreeRouter.post('/sessions/:id/worktree/merge', async (req, res) => {
   const session = getSession(req.params.id);
   if (!session) return res.status(404).json({ error: 'Session not found' });
 
-  const result = await worktreeManager.mergeWorktree(
-    session.repoPath,
-    session.worktree.branch,
-    session.worktree.baseBranch || 'main'
-  );
+  const base = session.worktree.baseBranch || 'main';
+  const merge = () => worktreeManager.mergeWorktree(session.repoPath, session.worktree.branch, base);
+  // Another session may own the branch merged into. Its card merges and this one must not run at once.
+  const target = await worktreeManager.mergeTarget(session.repoPath, base).then(t => t.branch, () => base);
+  const owner = sessionStore.list().find(s => s.repoPath === session.repoPath && s.worktree.branch === target);
+  const result = await (owner ? inQueue(owner.id, merge) : merge());
 
   res.json(result);
 });

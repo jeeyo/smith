@@ -205,7 +205,7 @@ export const BOARD_TOOLS: ToolDefinition[] = [
  * preparation of a card's directory, by session id and branch. Two at once would break each other.
  */
 const queues: Map<string, Promise<unknown>> = new Map();
-function inQueue<T>(key: string, work: () => Promise<T>): Promise<T> {
+export function inQueue<T>(key: string, work: () => Promise<T>): Promise<T> {
   const previous = queues.get(key) || Promise.resolve();
   const next = previous.catch(() => {}).then(work);
   queues.set(key, next);

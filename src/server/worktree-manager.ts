@@ -319,7 +319,23 @@ export class WorktreeManager {
   }
 
   /**
-   * One-click merge from session worktree branch into baseBranch
+   * The local branch a session is merged into. A session may be based on a remote's branch;
+   * checking that out would leave the merge commit on no branch, so its local one takes it.
+   */
+  async mergeTarget(repoPath: string, baseBranch: string): Promise<{ branch: string; create?: string }> {
+    const exists = (ref: string) => this.runGit(['show-ref', '--verify', '--quiet', ref], repoPath).then(() => true, () => false);
+    if (await exists(`refs/heads/${baseBranch}`)) return { branch: baseBranch };
+    const remote = `refs/remotes/${baseBranch}`;
+    if (!(await exists(remote))) throw new Error(`There is no branch "${baseBranch}" to merge into.`);
+    const remotes = (await this.runGit(['remote'], repoPath)).stdout.split('\n').filter(Boolean);
+    const branch = assertSafeRef(localName(baseBranch, remotes), 'base branch');
+    return await exists(`refs/heads/${branch}`) ? { branch } : { branch, create: remote };
+  }
+
+  /**
+   * One-click merge from session worktree branch into baseBranch. A base that is checked out,
+   * also in another session's worktree, is merged into right there; otherwise the repository
+   * is switched to it first.
    */
   async mergeWorktree(repoPath: string, branch: string, baseBranch: string = 'main'): Promise<{
     success: boolean;
@@ -333,16 +349,26 @@ export class WorktreeManager {
       assertSafeRef(baseBranch, 'base branch');
       await this.ensureGitRepo(repoPath);
 
-      await this.runGit(['checkout', baseBranch], repoPath);
+      const target = await this.mergeTarget(repoPath, baseBranch);
+      if (target.create) await this.runGit(['branch', '--track', target.branch, target.create], repoPath);
+      baseBranch = target.branch;
+      const openAt = (await this.openBranches(repoPath)).get(baseBranch);
+      const dir = openAt ?? repoPath;
+      // A merge started by someone else: ours would fail, and aborting it would undo theirs.
+      if (await this.runGit(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], dir).then(() => true, () => false)) {
+        throw new Error(`There is an unfinished merge in ${dir}. Finish or abort it, then try again.`);
+      }
+      if (!openAt) await this.runGit(['checkout', baseBranch], repoPath);
+      else if (!(await this.isWorktreeRoot(openAt))) throw new Error(`${openAt} is not a git worktree`);
       try {
         await this.runGit(
           ['merge', branch, '--no-edit', '-m', `Merge ${branch} into ${baseBranch} via Smith`],
-          repoPath
+          dir
         );
       } catch (mergeErr: any) {
         // Never report a merge that did not happen; restore the repo to its pre-merge state.
         try {
-          await this.runGit(['merge', '--abort'], repoPath);
+          await this.runGit(['merge', '--abort'], dir);
         } catch {
           // No merge in progress (e.g. unknown branch)
         }
@@ -356,7 +382,7 @@ export class WorktreeManager {
         };
       }
 
-      const { stdout: sha } = await this.runGit(['rev-parse', '--short', 'HEAD'], repoPath);
+      const { stdout: sha } = await this.runGit(['rev-parse', '--short', 'HEAD'], dir);
       return {
         success: true,
         commit: sha.trim() || 'HEAD',

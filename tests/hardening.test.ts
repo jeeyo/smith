@@ -280,6 +280,61 @@ describe('Worktree manager safety', () => {
   });
 });
 
+describe('Merging into a base that is checked out in another worktree', () => {
+  const setUp = async (name: string) => {
+    const repo = makeRepo(name);
+    const base = await worktreeManager.createWorktree(repo, 'smith/first', 'main');
+    const next = await worktreeManager.createWorktree(repo, 'smith/second', 'smith/first');
+    fs.writeFileSync(path.join(next.path, 'file.txt'), 'second session\n');
+    git(next.path, 'commit', '-am', 'second session change');
+    return { repo, base: base.path };
+  };
+
+  it('merges there and leaves the repository on its own branch', async () => {
+    const { repo, base } = await setUp('base-open');
+    const result = await worktreeManager.mergeWorktree(repo, 'smith/second', 'smith/first');
+    expect(result.message).toBe('Successfully merged smith/second into smith/first.');
+    expect(fs.readFileSync(path.join(base, 'file.txt'), 'utf8')).toBe('second session\n');
+    expect(git(base, 'status', '--porcelain').trim()).toBe('');
+    expect(git(repo, 'branch', '--show-current').trim()).toBe('main');
+  });
+
+  it('leaves a merge that was already under way there alone', async () => {
+    const { repo, base } = await setUp('base-merging');
+    git(repo, 'checkout', '-b', 'other', 'main');
+    fs.writeFileSync(path.join(repo, 'other.txt'), 'other\n');
+    git(repo, 'add', 'other.txt');
+    git(repo, 'commit', '-m', 'other change');
+    git(repo, 'checkout', 'main');
+    git(base, 'merge', '--no-ff', '--no-commit', 'other');
+
+    const result = await worktreeManager.mergeWorktree(repo, 'smith/second', 'smith/first');
+    expect(result.success).toBe(false);
+    expect(result.message).toContain('unfinished merge');
+    expect(git(base, 'rev-parse', '--verify', 'MERGE_HEAD').trim()).not.toBe('');
+  });
+});
+
+describe('Merging into a base that only a remote has', () => {
+  it('puts the merge on a local branch that tracks it', async () => {
+    const origin = makeRepo('remote-origin');
+    git(origin, 'branch', 'release');
+    const repo = path.join(path.dirname(origin), 'remote-clone');
+    git(path.dirname(origin), 'clone', '-q', origin, repo);
+    git(repo, 'config', 'user.name', 'Test');
+    git(repo, 'config', 'user.email', 'test@example.com');
+    const session = await worktreeManager.createWorktree(repo, 'smith/remote-base', 'origin/release');
+    fs.writeFileSync(path.join(session.path, 'file.txt'), 'session\n');
+    git(session.path, 'commit', '-am', 'session change');
+
+    const result = await worktreeManager.mergeWorktree(repo, 'smith/remote-base', 'origin/release');
+    expect(result.message).toBe('Successfully merged smith/remote-base into release.');
+    expect(git(repo, 'show', 'release:file.txt')).toBe('session\n');
+    expect(git(repo, 'rev-parse', '--abbrev-ref', 'release@{upstream}').trim()).toBe('origin/release');
+    expect(git(origin, 'show', 'release:file.txt')).not.toBe('session\n');
+  });
+});
+
 describe('Worktree file endpoint', () => {
   it('serves files from a .worktrees checkout and blocks prefix-sibling and absolute paths', async () => {
     const repo = makeRepo('served');
