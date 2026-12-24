@@ -2,8 +2,8 @@ cask "smith" do
   arch arm: "aarch64", intel: "x64"
 
   version "0.8.0"
-  sha256 arm:   "4b1c1871a6406f201f1c50aebc6dc7c3973c97131db9be4f28b8e345d7282530",
-         intel: "4f91c626d03ef3cda8c12fa98d4e57fda8d99dcc732234fe2030dc7d7b5f10af"
+  sha256 arm:   "189fce82fa906d12eef78d619afb081b08fd11fc84edb5bccffa69be86200581",
+         intel: "e82dbe239d967081317da59762228a60a154c458300f69dd22178b3f49dd3944"
 
   url "https://github.com/jeeyo/smith/releases/download/v#{version}/Smith_#{version}_#{arch}.dmg"
   name "Smith"
