@@ -2,13 +2,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, vi } from 'vitest';
 import request from 'supertest';
 import { app, server, isAllowedOrigin } from '../src/server/index.ts';
 import { worktreeManager, assertSafeRef } from '../src/server/worktree-manager.ts';
 import { ptyManager } from '../src/server/pty-manager.ts';
 import { runCli } from '../src/server/process-utils.ts';
-import { config } from '../src/server/config.ts';
+import { config, parseAllowedOrigins } from '../src/server/config.ts';
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'smith-hardening-'));
 
@@ -52,6 +52,43 @@ describe('Request origin policy', () => {
       .set('Origin', 'https://evil.example')
       .send({ command: '/bin/sh' });
     expect(res.status).toBe(403);
+  });
+
+  it('allows exactly the origins the user configured', async () => {
+    config.allowedOrigins = parseAllowedOrigins(['https://smith.example']);
+    try {
+      expect(isAllowedOrigin('https://smith.example')).toBe(true);
+      expect(isAllowedOrigin('http://smith.example')).toBe(false);
+      expect(isAllowedOrigin('https://smith.example:8443')).toBe(false);
+      expect(isAllowedOrigin('https://smith.example.evil.example')).toBe(false);
+      const res = await request(app).get('/api/v1/system/config').set('Origin', 'https://smith.example');
+      expect(res.status).toBe(200);
+    } finally {
+      config.allowedOrigins = [];
+    }
+  });
+
+  it('ignores configured values that are not one exact web origin', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(parseAllowedOrigins(undefined)).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+    expect(parseAllowedOrigins('https://a.example')).toEqual([]);
+    expect(parseAllowedOrigins(['*', 'https://*.example', 'null', 'file:///x', 'https://a.example/path', 7])).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(7);
+    expect(parseAllowedOrigins(['HTTPS://A.example:443/', 'https://a.example', 'http://b.example:81'])).toEqual(['https://a.example', 'http://b.example:81']);
+    warn.mockRestore();
+  });
+
+  it('keeps the origins in the file when settings are saved, and takes none from the API', () => {
+    const file = path.join(config.storageDir, 'config.json');
+    fs.writeFileSync(file, JSON.stringify({ app: { allowedOrigins: ['https://smith.example'] } }));
+    try {
+      config.saveConfig({ app: { defaultRepoPath: '', allowedOrigins: ['https://evil.example'] } as any });
+      expect(JSON.parse(fs.readFileSync(file, 'utf-8')).app.allowedOrigins).toEqual(['https://smith.example']);
+      expect(isAllowedOrigin('https://evil.example')).toBe(false);
+    } finally {
+      fs.rmSync(file, { force: true });
+    }
   });
 });
 

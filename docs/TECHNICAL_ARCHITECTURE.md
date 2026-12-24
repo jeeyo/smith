@@ -95,7 +95,7 @@ Workers reach remote servers through a proxy in Smith (`mcp-connections.ts`), wh
 ## HTTP, events and security (`index.ts`)
 
 - REST is under `/api/v1` and documented at `/api/docs`. Terminals stream under `/ws/pty/<id>`.
-- The server binds to `127.0.0.1`. Requests with a browser `Origin` are accepted only from loopback or Tauri; requests without one are allowed.
+- The server binds to `127.0.0.1`. Requests with a browser `Origin` are accepted only from loopback, Tauri, or an origin listed in `app.allowedOrigins` in `config.json`. That list is read at startup and cannot be changed through the API. Requests without one are allowed.
 - Workspace files are path-checked and served with a sandboxing Content-Security-Policy.
 - `live.ts` keeps the page's event connection. After a loss it reconnects and reloads everything.
 

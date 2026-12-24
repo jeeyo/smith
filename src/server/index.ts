@@ -40,7 +40,8 @@ const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1', 'tauri
  * This API can spawn shells and agents, so it must only answer the app's own UI.
  * Requests without an Origin (the desktop shell, curl, tests) are allowed; browser requests
  * are allowed only from a loopback/Tauri origin, which keeps arbitrary websites the user
- * visits from driving the server. If HOST was deliberately set to a non-loopback address,
+ * visits from driving the server. The user can add origins, for a reverse proxy, as
+ * `app.allowedOrigins` in config.json. If HOST was deliberately set to a non-loopback address,
  * same-host origins are accepted as well.
  */
 export function isAllowedOrigin(origin: string | undefined, requestHost?: string): boolean {
@@ -52,6 +53,7 @@ export function isAllowedOrigin(origin: string | undefined, requestHost?: string
     return false;
   }
   if (url.protocol === 'tauri:' || LOOPBACK_HOSTS.has(url.hostname)) return true;
+  if (config.allowedOrigins.includes(url.origin)) return true;
   const exposedOnNetwork = !LOOPBACK_HOSTS.has(config.host);
   return exposedOnNetwork && !!requestHost && url.host === requestHost;
 }

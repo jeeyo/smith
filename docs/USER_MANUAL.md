@@ -242,4 +242,10 @@ More tools manage sessions, goals, skills and merges; `tools/list` describes the
 - **Agents run without asking for permission.** Claude Code, OpenCode and Cursor CLI can run commands and change files anywhere your account can; Codex stays in its workspace sandbox. File scopes are checked when a card is handed in, not while the worker edits. Use Smith where that is acceptable.
 - **Cost figures are estimates** by Claude Code, not charges. The other CLIs report none, so they add nothing to the total.
 - **Cursor CLI** cannot be limited to some MCP servers and skills: its workers use all it has. OpenCode needs a current version.
-- **Other machines** cannot reach Smith unless you set the `HOST` environment variable.
+- **Other machines** cannot reach Smith unless you set the `HOST` environment variable or put a reverse proxy in front of it. For a proxy, list the address you open in the browser in `~/.smith/config.json` and restart Smith:
+
+  ```json
+  { "app": { "allowedOrigins": ["https://smith.example.com"] } }
+  ```
+
+  Keep the file's other settings. Entries are exact: no wildcards or paths. Smith has no login, so whoever can reach the proxy can run commands on your machine; restrict who that is.

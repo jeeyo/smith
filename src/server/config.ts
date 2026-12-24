@@ -7,6 +7,8 @@ import { findOnPath } from './process-utils.ts';
 export interface AppConfig {
   port: number;
   host: string;
+  /** Browser origins allowed besides loopback, as `scheme://host[:port]`. */
+  allowedOrigins: string[];
   gitPath: string;
   defaultRepoPath?: string;
   agentBinaries: Record<string, string>;
@@ -58,11 +60,35 @@ function detectDefaultBinaries(): Record<string, string> {
 const detected = detectDefaultBinaries();
 const configFile = path.join(storageDir, 'config.json');
 
-let persistedConfig: any = {};
-if (fs.existsSync(configFile)) {
+function readConfigFile(): any {
   try {
-    persistedConfig = JSON.parse(fs.readFileSync(configFile, 'utf-8'));
-  } catch {}
+    return JSON.parse(fs.readFileSync(configFile, 'utf-8')) || {};
+  } catch {
+    return {};
+  }
+}
+
+const persistedConfig = readConfigFile();
+
+/** Keeps exact http(s) origins. Anything else, such as a wildcard, is reported and left out. */
+export function parseAllowedOrigins(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    console.warn('[smith] Ignoring app.allowedOrigins in config.json: it must be a list.');
+    return [];
+  }
+  const origins = new Set<string>();
+  for (const entry of value) {
+    let url: URL | undefined;
+    try {
+      url = new URL(entry);
+    } catch { /* reported below */ }
+    const bare = url && /^https?:$/.test(url.protocol) && !url.hostname.includes('*')
+      && url.href === `${url.origin}/`;
+    if (bare) origins.add(url!.origin);
+    else console.warn(`[smith] Ignoring allowed origin ${JSON.stringify(entry)}: write it as https://host or https://host:port.`);
+  }
+  return [...origins];
 }
 
 const HARNESS_KEYS = ['claude', 'codex', 'opencode', 'cursor'];
@@ -79,6 +105,7 @@ function pickBinaries(source: any): Record<string, string> {
 export const config: AppConfig = {
   port: Number(process.env.PORT) || persistedConfig.app?.port || 4100,
   host: process.env.HOST || '127.0.0.1',
+  allowedOrigins: parseAllowedOrigins(persistedConfig.app?.allowedOrigins),
   gitPath: process.env.GIT_PATH || persistedConfig.app?.gitPath || detected.git || 'git',
   defaultRepoPath: persistedConfig.app?.defaultRepoPath || '',
   agentBinaries: {
@@ -102,14 +129,18 @@ export const config: AppConfig = {
     }
 
     try {
-      fs.writeFileSync(configFile, JSON.stringify(publicConfig(), null, 2), 'utf-8');
+      // Allowed origins are set only in the file: the API has no login, so it must not be able
+      // to let more websites in. Saving keeps what the file says, even if edited since the start.
+      const { allowedOrigins } = readConfigFile().app || {};
+      const saved = publicConfig();
+      fs.writeFileSync(configFile, JSON.stringify({ ...saved, app: { ...saved.app, allowedOrigins } }, null, 2), 'utf-8');
     } catch (err) {
       console.error('Failed to persist config', err);
     }
   }
 };
 
-/** The configuration as stored on disk and returned by the API. */
+/** The configuration as returned by the API. The file also holds `app.allowedOrigins`. */
 export function publicConfig(): AppLevelConfig {
   return {
     agentBinaries: config.agentBinaries,
