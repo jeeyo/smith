@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Send, GitMerge, Trash2, FileCode, CheckCircle2, HelpCircle, PauseCircle, AlertCircle, LayoutGrid, Lightbulb, Loader2, MessageSquare, Paperclip, Rocket, X } from 'lucide-react';
 import { ChatFile, ChatMode, GoalChatMessage, MessageArtifact, ReviewComment, Session, WorktreeDiffSummary } from '../../shared/types.ts';
 import { TurnStatus } from './TurnStatus.tsx';
-import { BoardData, BoardLogEntry, ReviewMode, Tier, TurnRecord } from '../../shared/board.ts';
+import { groupTags, Taggable } from '../../shared/mentions.ts';
+import { BoardData, BoardLogEntry, DEFAULT_TIER, ReviewMode, Tier, TurnRecord } from '../../shared/board.ts';
 import { ArtifactPreview } from './ArtifactPreview.tsx';
 import { MarkdownContent } from './MarkdownContent.tsx';
 import { BoardView, peerTint } from './BoardView.tsx';
@@ -152,6 +153,14 @@ function measureRoom(element: HTMLElement | null) {
   return () => observer.disconnect();
 }
 
+/** What can be tagged: each worker, then the groups. A group is no use with one worker. */
+function tagChoices(session: Session, team: Taggable[]): Array<{ tag: string; hint: string }> {
+  return [
+    ...team.map(({ id }) => ({ tag: id, hint: session.agents[id].config.model })),
+    ...(team.length > 1 ? groupTags(team).map(g => ({ tag: g.tag, hint: g.tag === 'ALL' ? `all ${g.ids.length} workers` : g.ids.map(id => `@${id}`).join(', ') })) : [])
+  ];
+}
+
 export const GoalChat: React.FC<GoalChatProps> = ({
   currentSession,
   messages,
@@ -233,8 +242,8 @@ export const GoalChat: React.FC<GoalChatProps> = ({
 
   const status = board?.goal.status || 'idle';
   const waiting = board ? board.order.map(id => board.cards[id]).filter(c => c?.state === 'needs_user') : [];
-  const workers = Object.keys(currentSession.agents);
-  const suggestions = tagging === null ? [] : workers.filter(id => id.toLowerCase().startsWith(tagging.toLowerCase()));
+  const team = Object.entries(currentSession.agents).map(([id, a]) => ({ id, tier: a.config.tier || DEFAULT_TIER }));
+  const suggestions = tagging === null ? [] : tagChoices(currentSession, team).filter(c => c.tag.toLowerCase().startsWith(tagging.toLowerCase()));
   const talk = board?.brainstorm;
   const underWay = status === 'running' || status === 'paused';
   const mode = chosenMode === 'plan' && underWay ? 'build' : chosenMode;
@@ -389,16 +398,17 @@ export const GoalChat: React.FC<GoalChatProps> = ({
       <div className="px-3 sm:px-4 pt-1 pb-[max(1rem,env(safe-area-inset-bottom))] flex-shrink-0">
         {suggestions.length > 0 && (
           <div role="listbox" aria-label="Workers" className="mb-1.5 rounded-xl bg-ink-0 shadow-soft ring-1 ring-ink-100 p-1 max-h-48 overflow-y-auto">
-            {suggestions.map((id, i) => (
+            {suggestions.map(({ tag, hint }, i) => (
               <button
-                key={id}
+                key={tag}
+                ref={el => { if (i === choice) el?.scrollIntoView({ block: 'nearest' }); }}
                 role="option"
                 aria-selected={i === choice}
                 onMouseDown={e => e.preventDefault()}
-                onClick={() => complete(id)}
+                onClick={() => complete(tag)}
                 className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[12px] ${i === choice ? 'bg-jade-100 text-jade-700' : 'text-ink-700 hover:bg-ink-50'}`}
               >
-                @{id} <span className="text-[11px] text-ink-400 truncate">{currentSession.agents[id].config.model}</span>
+                @{tag} <span className="text-[11px] text-ink-400 truncate">{hint}</span>
               </button>
             ))}
           </div>
@@ -462,7 +472,7 @@ export const GoalChat: React.FC<GoalChatProps> = ({
                 }
                 if (e.key === 'Enter' || e.key === 'Tab') {
                   e.preventDefault();
-                  complete(suggestions[choice]);
+                  complete(suggestions[choice].tag);
                   return;
                 }
                 if (e.key === 'Escape') {

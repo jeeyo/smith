@@ -29,7 +29,8 @@ export function buildWorkers(agents: SessionAgentConfig[] | undefined): Session[
   for (const cfg of agents || []) {
     if (!cfg || !isHarness(cfg.agentId) || typeof cfg.model !== 'string' || !cfg.model.trim()) continue;
     counts[cfg.agentId] = (counts[cfg.agentId] || 0) + 1;
-    let id = (cfg.workerId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '-');
+    // Capitals are kept for tags such as @ALL (mentions.ts).
+    let id = (cfg.workerId || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-');
     if (!id || workers[id]) id = `${cfg.agentId}-${counts[cfg.agentId]}`;
     while (workers[id]) id = `${id}-x`;
     const tier = [1, 2, 3].includes(cfg.tier as number) ? (cfg.tier as Tier) : DEFAULT_TIER;

@@ -149,7 +149,7 @@ export interface WorktreeInfo {
 }
 
 export interface SessionAgentConfig {
-  /** Peer id on the board, for example "claude-1". */
+  /** Peer id on the board, for example "claude-1". Always lower case. */
   workerId?: string;
   /** The harness (agent CLI) this worker runs on. */
   agentId: HarnessId;

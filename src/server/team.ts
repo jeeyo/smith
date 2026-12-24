@@ -6,10 +6,10 @@ import { boardStore } from './board-store.ts';
 import { sessionStore } from './session-store.ts';
 import { sessionChat } from './session-chat.ts';
 import { scheduler } from './scheduler.ts';
-import { taggedPeers, unknownTag } from '../shared/mentions.ts';
+import { groupTags, isGroupTag, taggedPeers, unknownTag } from '../shared/mentions.ts';
 import { worktreeManager } from './worktree-manager.ts';
 import { isHarness } from './adapters/index.ts';
-import { BoardLogEntry, HarnessId, SpecTasks, Tier } from '../shared/board.ts';
+import { BoardLogEntry, DEFAULT_TIER, HarnessId, SpecTasks, Tier } from '../shared/board.ts';
 import { planners } from './brainstorm.ts';
 import { ChatFile, ChatMode, GoalChatMessage, ReviewComment, Session } from '../shared/types.ts';
 
@@ -202,7 +202,7 @@ export function handleUserInput(session: Session, input: string, mode: ChatMode 
   /** For readers who get the message and not the file. */
   const text = file ? `${typed}\n\nAttached file ${file.name}:\n\n${file.text}`.trim() : typed;
   const board = boardStore.get(session.id);
-  const workers = Object.keys(session.agents);
+  const workers = Object.entries(session.agents).map(([id, a]) => ({ id, tier: a.config.tier || DEFAULT_TIER }));
   // "c4: …" answers a card, whoever the answer mentions.
   const answersCard = /^(c\d+)\s*[:\-]/i.test(text) && board.data.cards[text.match(/^c\d+/i)![0].toLowerCase()]?.state === 'needs_user';
   // Only what was typed tags anybody; a file may hold any text.
@@ -218,7 +218,7 @@ export function handleUserInput(session: Session, input: string, mode: ChatMode 
     return sessionChat.post(session.id, {
       sender: 'board',
       kind: 'error',
-      content: `No worker here is called @${nobody}. The team is ${workers.map(w => `@${w}`).join(', ')}. If this was a request for the whole team, start it with another word.`
+      content: `${isGroupTag(nobody) ? `No worker here is in @${nobody}` : `No worker here is called @${nobody}`}. The team is ${workers.map(w => `@${w.id}`).join(', ')}; ${groupTags(workers).map(g => `@${g.tag}`).join(', ')}, in capitals, reach several at once. If this was a request for the whole team, start it with another word.`
     });
   }
 

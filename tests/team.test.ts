@@ -530,6 +530,32 @@ describe('Sessions', () => {
   });
 });
 
+describe('Group tags', () => {
+  it('wake every worker of the group, and say so when it is empty', async () => {
+    const session = await createSession(makeRepo(), [
+      { agentId: 'claude', model: 'opus', tier: 3, workerId: 'Lead' },
+      { agentId: 'claude', model: 'opus', tier: 3 },
+      { agentId: 'claude', model: 'haiku', tier: 1 }
+    ]);
+    const ids = Object.keys(session.agents);
+    // Capitals are kept for the groups.
+    expect(ids[0]).toBe('lead');
+    runWith(async peer => ({ ok: true, text: `${peer.id} here` }));
+    const say = (goal: string) => request(app).post(`/api/v1/sessions/${session.id}/goal`).send({ goal });
+    const answered = () => sessionChat.history(session.id).filter(m => m.kind === 'reply').map(m => m.peer).sort();
+
+    await say('@TIER3 hello');
+    await until(() => answered().length === 2, 'tier 3 to answer');
+    expect(answered()).toEqual(ids.slice(0, 2).sort());
+    await say('@ALL hello');
+    await until(() => answered().length === 5, 'everybody to answer');
+
+    await say('@TIER2 hello');
+    expect(sessionChat.history(session.id).at(-1)).toMatchObject({ kind: 'error', content: expect.stringContaining('No worker here is in @TIER2') });
+    expect(boardStore.get(session.id).cards()).toEqual([]);
+  });
+});
+
 describe('A CLI that does not work', () => {
   it('stops retrying a startup failure before the harness reaches the board', async () => {
     const repo = makeRepo({ tasks: [{ title: 'Review', description: 'review', acceptance: ['reviewed'], fileScope: ['review.md'] }] });

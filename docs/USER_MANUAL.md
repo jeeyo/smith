@@ -120,6 +120,8 @@ A card moves to **Needs you** when a worker has a question, when it has come bac
 
 Other messages during a running goal become new cards. To talk to one worker instead, tag it: `@claude-1 why did you split c4?`. This works at any time; a busy worker answers when its turn ends. If a message opens with tags, only those workers answer, and any it tags later are just mentioned: `@claude-1 is what @codex-1 proposed valid?` goes to `claude-1`. To write to several, tag them all at the start, or each at the start of a line.
 
+`@ALL` tags every worker, and `@TIER1`, `@TIER2` and `@TIER3` the workers of that tier: `@TIER3 what could go wrong with this plan?`. Each of them answers in a turn of its own, so on a large team this uses more of your subscriptions. Groups are written in capitals; workers' names are always in lower case.
+
 A goal **pauses** when it cannot go on, for example after 40 changes to the plan. Making the first plan does not count. The board says why. Press **Resume** or type `resume`.
 
 Notifications tell you about questions, pauses and finished goals. The desktop app asks for permission at the first one. In a browser, switch them on under **Settings → App & Workspace**.
