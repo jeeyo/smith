@@ -107,7 +107,7 @@ export interface CliResult {
 export function runCli(
   bin: string,
   args: string[],
-  options: { cwd?: string; timeoutMs?: number; env?: Record<string, string>; signal?: AbortSignal; input?: string; onLine?: (line: string, stream: 'stdout' | 'stderr') => void | false } = {}
+  options: { cwd?: string; timeoutMs?: number; env?: Record<string, string | undefined>; signal?: AbortSignal; input?: string; onLine?: (line: string, stream: 'stdout' | 'stderr') => void | false } = {}
 ): Promise<CliResult> {
   return new Promise<CliResult>((resolve) => {
     let stdout = '';

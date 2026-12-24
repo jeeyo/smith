@@ -24,7 +24,7 @@ import {
   ChatMode,
   ReviewComment
 } from '../shared/types.ts';
-import { BoardData, BoardLogEntry, ReviewMode, Tier, TurnRecord } from '../shared/board.ts';
+import { BoardData, BoardLogEntry, GoalTerms, ReviewMode, Tier, TurnRecord } from '../shared/board.ts';
 
 export const App: React.FC = () => {
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -318,23 +318,25 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleSendGoal = async (goal: string, mode: ChatMode = 'build', file?: ChatFile) => {
-    if (!currentSession) return;
+  const handleSendGoal = async (goal: string, mode: ChatMode = 'build', file?: ChatFile, until?: GoalTerms): Promise<string | null> => {
+    if (!currentSession) return null;
     const sessionId = currentSession.id;
     setIsSending(true);
     offerNotifications();
     // Shown at once; replaced by the stored message when the server echoes it.
     setChatMessages(prev => [...prev, { id: `temp-${Date.now()}`, sender: 'user', content: goal || file!.name, timestamp: Date.now() }]);
     try {
-      await fetch(`/api/v1/sessions/${sessionId}/goal`, {
+      const res = await fetch(`/api/v1/sessions/${sessionId}/goal`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ goal, mode, file })
+        body: JSON.stringify({ goal, mode, file, until })
       });
       fetchChat(sessionId);
       fetchBoard(sessionId);
+      return res.ok ? null : (await res.json()).error || 'That did not work.';
     } catch (err) {
       console.error('Failed to send', err);
+      return 'Could not reach the server.';
     } finally {
       setIsSending(false);
     }
@@ -357,6 +359,16 @@ export const App: React.FC = () => {
       fetchChat(sessionId);
       fetchBoard(sessionId);
       return null;
+    } catch {
+      return 'Could not reach the server.';
+    }
+  };
+
+  const handleStopGoal = async (): Promise<string | null> => {
+    if (!currentSession) return null;
+    try {
+      const res = await fetch(`/api/v1/sessions/${currentSession.id}/goal/stop`, { method: 'POST' });
+      return res.ok ? null : (await res.json()).error || 'That did not work.';
     } catch {
       return 'Could not reach the server.';
     }
@@ -671,6 +683,7 @@ export const App: React.FC = () => {
               recentTurns={recentTurns}
               isSending={isSending}
               onSendGoal={handleSendGoal}
+              onStopGoal={handleStopGoal}
               onPlan={handlePlan}
               onAnswerCard={handleAnswerCard}
               onSetReviewMode={handleSetReviewMode}

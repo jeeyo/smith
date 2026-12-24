@@ -167,7 +167,19 @@ Example: `claude-2` works on "route guards" and finds a field missing in the fin
 
 A review is kept for peers of at least the author's tier while one of them is free, for up to five minutes. After that, or if none is free, any peer but the author may take it. This is not a hard rule, because the strongest worker's cards would then often have no reviewer, and a weaker peer's fresh view is better than none.
 
-**Verification** runs in every mode. When all cards are finished, one peer runs the spec's verify commands, or the project's own if the spec names none, and reports the exit codes. If it fails, that peer creates cards for what is wrong. A goal without a single finished work card is paused, not verified.
+**Verification** runs in every review mode. When all cards are finished, one peer runs the spec's verify commands, or the project's own if the spec names none, and reports the exit codes. If it fails, that peer creates cards for what is wrong. A goal without a single finished work card is paused, not verified.
+
+### 10.1 Goal mode
+
+For an outcome that may take several attempts. The user gives commands that succeed once it is reached, files that may not change, and limits.
+
+- **The server runs the checks.** A peer that reports on its own work ends the loop when it believes it is done. The exit code decides, so there is no verify card.
+- **Rounds.** The checks run once before any work, then after every round. When they fail, the board opens one `plan` card with the output and what earlier rounds tried. Whoever claims it decides what comes next. Peers have no memory, so without that list a round would repeat an earlier one.
+- **What is checked** is the commit on the session branch, in a scratch checkout no peer works in.
+- **Protected files.** `card_submit` refuses a card that changes one. A peer can also write into the session worktree directly, so before each check the server compares the protected files with the last commit it accepted, and pauses if they differ.
+- **What cannot be prevented.** A check runs code from the repository. Unless the user protects everything it depends on, a peer can make it pass without reaching the goal. The prompt forbids it and reviewers are told to reject it.
+- **Checks that pass before any work** say nothing about the goal, so nothing is started.
+- **It stops to ask** when the rounds or the time are used up, or when a round left the same commit, which would only fail again. These limits are the user's, since they decide what a goal may cost.
 
 ## 11. Limits
 
@@ -178,12 +190,14 @@ A review is kept for peers of at least the author's tier while one of them is fr
 | Bounces per card | 3 | User is asked |
 | Delegations per card | 2 | Refused |
 | Plan edits per goal, after the first plan | 40 | Goal pauses |
+| Rounds and time of a goal in Goal mode | set by the user; 10 and 2 hours | Goal pauses |
+| One check in Goal mode | 30 minutes | Check fails |
 | Turns in a row without a file change | 3 | Card returns |
 | Wait of a review for a peer of the author's tier or above | 5 minutes | Any other peer may take it |
 | Wait of a ready card while peers are idle | 30 minutes | User is asked |
 | Summary; other texts of a peer | 600; 2,000 characters | Refused, so the peer shortens it |
 
-These are guards against loops, which an agent cannot notice from inside one, so they are fixed in the code (`LIMITS` in `src/shared/board.ts`, and `scheduler.ts`). Whatever needs judgement about the work is left to the peers: how long a turn takes, how many turns a goal needs, how large the first plan is. Failing to reach the model, over and over, is not a sign of life.
+These are guards against loops, which an agent cannot notice from inside one, so all but those of Goal mode are fixed in the code (`LIMITS` in `src/shared/board.ts`, and `scheduler.ts`). Whatever needs judgement about the work is left to the peers: how long a turn takes, how many turns a goal needs, how large the first plan is. Failing to reach the model, over and over, is not a sign of life.
 
 Only the size from which Normal mode reviews a card can be changed, per session through the API. An author can ask for a review but not avoid one.
 

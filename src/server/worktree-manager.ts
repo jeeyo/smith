@@ -508,6 +508,11 @@ export class WorktreeManager {
     return stdout.trim();
   }
 
+  /** The full id of the commit checked out there. */
+  async head(worktreePath: string): Promise<string> {
+    return (await this.runGit(['rev-parse', 'HEAD'], worktreePath)).stdout.trim();
+  }
+
   /** Files and line count a branch changes relative to where it left `baseRef`. */
   async diffStat(worktreePath: string, baseRef: string): Promise<{ files: string[]; lines: number }> {
     assertSafeRef(baseRef, 'base ref');

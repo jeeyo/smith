@@ -55,7 +55,8 @@ export function withCost(session: Session) {
 
 export async function removeSession(session: Session) {
   // Stop the turns first: they are working inside the worktrees about to be removed.
-  scheduler.forget(session.id);
+  // A check that is ended may still be making its checkout, which could not be removed then.
+  await scheduler.forget(session.id);
   try {
     await boardTools.dropAllWorkspaces(session);
   } catch {}

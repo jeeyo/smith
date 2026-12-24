@@ -36,6 +36,8 @@ flowchart TB
 4. `board-tools.ts` applies each tool call. Claiming creates the card's branch and worktree. Submitting commits, checks the diff against the file scope, and leads to a review or a merge.
 5. When all cards are finished, a verify card runs the project's commands. `team.ts` announces the result in the chat.
 
+In Goal mode there is no verify card. When no card is open the scheduler has `checks.ts` run the user's checks in a scratch checkout of the session branch, and the board completes the goal, opens the next round with a plan card, or pauses.
+
 In plan mode (`brainstorm.ts`) no goal runs: planners take turns on a shared draft, and `approvePlan` passes it to `startGoal`.
 
 ## Storage

@@ -18,6 +18,7 @@ import {
   GitMerge,
   ListTree
 } from 'lucide-react';
+import { GoalProgress } from './GoalProgress.tsx';
 import { TurnStatus } from './TurnStatus.tsx';
 import { BoardData, BoardLogEntry, Card, CardState, Peer, ReviewMode, Tier, TurnRecord } from '../../shared/board.ts';
 import { MarkdownContent } from './MarkdownContent.tsx';
@@ -32,6 +33,8 @@ interface BoardViewProps {
   onSetReviewMode: (mode: ReviewMode) => void;
   onPause: () => void;
   onResume: () => void;
+  /** Ends a paused goal of Goal mode. Returns what went wrong, or null. */
+  onStopGoal?: () => Promise<string | null>;
   onWaiveReviews?: () => void;
   onCancelTurn?: (turnId: string) => Promise<void>;
   onSetMinTier: (cardId: string, tier: Tier | null) => Promise<void>;
@@ -90,7 +93,9 @@ const ACTION_TEXT: Record<string, string> = {
   escalated: 'sent to you',
   verify_created: 'asked for verification',
   verify_failed: 'reported failed verification',
-  goal_completed: 'verified the goal',
+  goal_completed: 'finished the goal',
+  round_started: 'started',
+  round_checked: 'ran the checks',
   goal_paused: 'paused the goal',
   goal_resumed: 'resumed the goal',
   goal_waiting: 'is waiting',
@@ -104,7 +109,7 @@ const ACTION_TEXT: Record<string, string> = {
 };
 
 /** Changes worth showing in "Plan changes": who reshaped the plan, and why. */
-const HIDDEN_ACTIONS = new Set(['retrying', 'retry_failed', 'planner_spoke', 'planning_continued', 'plan_announced', 'workspace_set', 'noted', 'goal_moving', 'limits_set']);
+const HIDDEN_ACTIONS = new Set(['retrying', 'retry_failed', 'planner_spoke', 'planning_continued', 'plan_announced', 'workspace_set', 'noted', 'goal_moving', 'limits_set', 'checks_started', 'checks_dropped']);
 
 /** Each column and state gets one pastel, used for its dot and its pills. */
 const COLUMN_TONE: Record<string, { dot: string; pill: string }> = {
@@ -365,7 +370,7 @@ const PeerChip: React.FC<{ peer: Peer; turn?: TurnRecord }> = ({ peer, turn }) =
   );
 };
 
-export const BoardView: React.FC<BoardViewProps> = ({ board, log, runningTurns, recentTurns, onAnswer, onSetReviewMode, onPause, onResume, onWaiveReviews, onCancelTurn, onSetMinTier, onViewTurn }) => {
+export const BoardView: React.FC<BoardViewProps> = ({ board, log, runningTurns, recentTurns, onAnswer, onSetReviewMode, onPause, onResume, onStopGoal, onWaiveReviews, onCancelTurn, onSetMinTier, onViewTurn }) => {
   const [tab, setTab] = useState<'board' | 'changes' | 'turns'>('board');
   const [openCardId, setOpenCardId] = useState<string | null>(null);
 
@@ -441,6 +446,8 @@ export const BoardView: React.FC<BoardViewProps> = ({ board, log, runningTurns, 
           </div>
         )}
 
+        {goal.pursuit && <GoalProgress board={board} pursuit={goal.pursuit} onStop={onStopGoal} />}
+
         <div className="flex flex-wrap items-center gap-1.5">
           {Object.values(board.peers).map(peer => (
             <PeerChip key={peer.id} peer={peer} turn={turnByPeer.get(peer.id)} />
@@ -483,7 +490,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ board, log, runningTurns, 
           )}
 
           {cards.length === 0 ? (
-            <div className="text-xs text-ink-400 py-16 text-center">The board is empty. State a goal in the chat to start.</div>
+            <div className="text-xs text-ink-400 py-16 text-center">{goal.pursuit?.checkingSince ? 'Smith is running the checks to see where things stand.' : 'The board is empty. Tell the team in the chat what to do.'}</div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 roomy:grid-cols-4 gap-3">
               {COLUMNS.map(column => {

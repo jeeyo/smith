@@ -6,13 +6,14 @@ import { scheduler } from './scheduler.ts';
 import { sessionChat } from './session-chat.ts';
 import { getSession } from './session-store.ts';
 import { conversation, stateOf } from './session-state.ts';
+import { readTerms } from './checks.ts';
 import { answerCard, handleUserInput, startGoal } from './team.ts';
 import { teamPresets } from './team-presets.ts';
 import { createSession, removeSession } from './routes/sessions.router.ts';
 import { worktreeManager } from './worktree-manager.ts';
 import { offExcept } from '../shared/team-presets.ts';
 import type { ChatMode, Session, SessionAgentConfig, SessionState, TeamPreset } from '../shared/types.ts';
-import type { ReviewMode } from '../shared/board.ts';
+import type { GoalTerms, ReviewMode } from '../shared/board.ts';
 
 /**
  * Work handed to a team by another program, usually a coding agent over MCP. A task is a session
@@ -35,7 +36,9 @@ export interface TaskInput {
   agents?: SessionAgentConfig[];
   tools?: TeamPreset['tools'];
   reviewMode?: ReviewMode;
-  mode?: Exclude<ChatMode, 'plan'>;
+  mode?: Exclude<ChatMode, 'plan' | 'goal'>;
+  /** Works in rounds until these checks pass, as Goal mode does. */
+  until?: GoalTerms;
   name?: string;
   /** The program that asks. */
   startedBy?: string;
@@ -50,6 +53,8 @@ export async function assignTask(input: TaskInput): Promise<Session> {
     throw new Error(`Name a saved team or give agents. ${names.length > 0 ? `Saved teams: ${names.join(', ')}.` : 'No team is saved yet.'}`);
   }
   if (input.mode && !['build', 'ask'].includes(input.mode)) throw new Error('mode must be build or ask.');
+  if (input.until && input.mode === 'ask') throw new Error('until is for work, not for a question.');
+  const terms = input.until ? readTerms(input.until) : undefined;
   const task = input.task.trim();
   const title = task.split('\n').map(l => l.replace(/^#+\s*/, '').trim()).find(Boolean)!;
   // A team for one task brings along only what is named for it, like a saved one.
@@ -70,8 +75,8 @@ export async function assignTask(input: TaskInput): Promise<Session> {
     if (input.mode === 'ask') {
       send(session, task, 'ask');
     } else {
-      sessionChat.post(session.id, { sender: 'user', kind: 'goal', content: task });
-      const started = startGoal(session, task);
+      if (!terms) sessionChat.post(session.id, { sender: 'user', kind: 'goal', content: task });
+      const started = terms ? handleUserInput(session, task, 'goal', undefined, terms) : startGoal(session, task);
       if (started.kind === 'error') throw new Error(started.content);
     }
   } catch (err) {
@@ -107,6 +112,7 @@ export async function taskResult(session: Session) {
   const since = data.goal.startedAt ?? 0;
   const cards = data.order.map(id => data.cards[id]).filter(c => c && c.createdAt >= since && c.state !== 'cancelled');
   const reason = data.goal.pauseReason || data.goal.waitingReason;
+  const checked = data.goal.pursuit?.history.filter(r => r.results).at(-1);
   const diff = data.goal.status === 'idle' ? undefined : await worktreeManager.getDiffSummary(session.worktree.path, session.worktree.branch, session.worktree.baseBranch);
   return {
     taskId: session.id,
@@ -118,6 +124,7 @@ export async function taskResult(session: Session) {
       ? { questions: cards.filter(c => c.state === 'needs_user').map(c => ({ cardId: c.id, title: c.title, question: c.thread.filter(n => n.kind === 'question').at(-1)?.text || 'How should the team proceed?' })) }
       : {}),
     ...(answers.length > 0 ? { answers } : {}),
+    ...(checked ? { round: checked.n, checks: checked.results!.map(r => ({ command: r.command, passed: r.passed, ...(r.passed ? {} : { output: r.output }) })) } : {}),
     team: Object.values(data.peers).map(p => ({ id: p.id, model: p.model, tier: p.tier, ...(p.status === 'removed' ? { away: p.removed?.reason || 'its CLI failed' } : {}) })),
     running: scheduler.runningTurns(session.id).map(t => ({ worker: t.peer, cardId: t.cardId, doing: t.activity?.text, seconds: Math.round((Date.now() - t.startedAt) / 1000) })),
     cards: cards.map(c => ({ id: c.id, kind: c.kind, title: c.title, state: c.state, ...(c.result?.summary ? { summary: c.result.summary } : {}) })),

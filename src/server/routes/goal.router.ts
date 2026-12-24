@@ -1,13 +1,13 @@
 import { Request, Response, Router } from 'express';
 import { getSession } from '../session-store.ts';
 import { sessionChat } from '../session-chat.ts';
-import { approvePlan, handleUserInput, reviewChanges, stopPlanning } from '../team.ts';
+import { approvePlan, handleUserInput, reviewChanges, stopGoal, stopPlanning } from '../team.ts';
 import { ChatMode, ReviewComment, Session } from '../../shared/types.ts';
 import { BoardError } from '../board.ts';
 
 export const goalRouter = Router();
 
-const MODES: ChatMode[] = ['build', 'plan', 'ask'];
+const MODES: ChatMode[] = ['build', 'plan', 'goal', 'ask'];
 
 /** The conversation for a session: the user's messages and what the board reported back. */
 goalRouter.get('/sessions/:id/chat', (req, res) => {
@@ -20,14 +20,15 @@ goalRouter.get('/sessions/:id/chat', (req, res) => {
 /**
  * Whatever the user types in the session chat. A first message starts a goal; later ones
  * answer the team's question, resume a paused goal, or become a new card. `mode` "plan" thinks a
- * goal through with the strongest workers first, and "ask" wants an answer and no work. `file`
+ * goal through with the strongest workers first, "goal" works in rounds until the checks in `until`
+ * pass, and "ask" wants an answer and no work. `file`
  * is a text file sent along, such as a finished plan.
  */
 goalRouter.post('/sessions/:id/goal', (req, res) => {
   const session = getSession(req.params.id);
   if (!session) return res.status(404).json({ error: 'Session not found' });
 
-  const { goal = '', mode = 'build', file } = req.body || {};
+  const { goal = '', mode = 'build', file, until } = req.body || {};
   if (!MODES.includes(mode)) return res.status(400).json({ error: `mode must be one of ${MODES.join(', ')}` });
   if (file !== undefined && (typeof file?.name !== 'string' || typeof file?.text !== 'string' || !file.text.trim())) {
     return res.status(400).json({ error: 'file needs a name and text that is not empty' });
@@ -37,7 +38,7 @@ goalRouter.post('/sessions/:id/goal', (req, res) => {
   }
 
   try {
-    const message = handleUserInput(session, goal, mode, file && { name: file.name, text: file.text });
+    const message = handleUserInput(session, goal, mode, file && { name: file.name, text: file.text }, until);
     res.json({ status: 'success', sessionId: session.id, message });
   } catch (err: any) {
     res.status(err instanceof BoardError ? 400 : 500).json({ error: err.message });
@@ -75,3 +76,6 @@ const planAction = (act: (session: Session) => unknown) => (req: Request, res: R
 /** The user approves the draft plan and the team starts on it, or drops plan mode. */
 goalRouter.post('/sessions/:id/plan/start', planAction(approvePlan));
 goalRouter.post('/sessions/:id/plan/stop', planAction(stopPlanning));
+
+/** The user ends a paused goal of Goal mode and keeps what is finished. */
+goalRouter.post('/sessions/:id/goal/stop', planAction(stopGoal));

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import fs from 'node:fs';
-import { Board, BoardError } from './board.ts';
+import { Board, BoardError, matchesScope } from './board.ts';
 import { boardStore } from './board-store.ts';
 import { getSession } from './session-store.ts';
 import { planners } from './brainstorm.ts';
@@ -352,7 +352,7 @@ export class BoardTools {
       .flatMap(c => c.thread.filter(n => n.proposal?.status === 'open').map(n => ({ cardId: c.id, proposalId: n.id, from: n.author, why: n.text, changes: n.proposal!.patch })));
     return {
       planVersion: board.data.planVersion,
-      goal: { text: board.data.goal.text, status: board.data.goal.status, specPath: board.data.goal.specPath },
+      goal: { text: board.data.goal.text, status: board.data.goal.status, specPath: board.data.goal.specPath, checks: board.data.goal.pursuit?.checks, protectedFiles: board.data.goal.pursuit?.protect },
       reviewMode: board.data.reviewMode,
       you: me ? { id: me.id, tier: me.tier } : { id: peerId },
       team: Object.values(board.data.peers).map(p => ({ id: p.id, harness: p.harness, model: p.model, tier: p.tier, status: p.status })),
@@ -439,6 +439,10 @@ export class BoardTools {
         if (diff.files.includes(rel)) {
           throw new BoardError('not_allowed', `The spec (${rel}) cannot be changed by a card. Undo that change and use ask_user if the spec is wrong.`);
         }
+      }
+      const kept = diff.files.filter(f => matchesScope(f, board.data.goal.pursuit?.protect || []));
+      if (kept.length > 0) {
+        throw new BoardError('not_allowed', `The user protected ${kept.join(', ')}; no card may change them. Undo that change. If the goal cannot be met without it, use ask_user.`);
       }
     }
 

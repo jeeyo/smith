@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.ts';
 import { BoardError, parseSpecTasks } from './board.ts';
+import { readTerms } from './checks.ts';
 import { boardStore } from './board-store.ts';
 import { sessionStore } from './session-store.ts';
 import { sessionChat } from './session-chat.ts';
@@ -9,7 +10,7 @@ import { scheduler } from './scheduler.ts';
 import { groupTags, isGroupTag, taggedPeers, unknownTag } from '../shared/mentions.ts';
 import { worktreeManager } from './worktree-manager.ts';
 import { isHarness } from './adapters/index.ts';
-import { BoardLogEntry, DEFAULT_TIER, HarnessId, SpecTasks, Tier } from '../shared/board.ts';
+import { BoardLogEntry, DEFAULT_TIER, GoalTerms, HarnessId, SpecTasks, Tier } from '../shared/board.ts';
 import { planners } from './brainstorm.ts';
 import { ChatFile, ChatMode, GoalChatMessage, ReviewComment, Session } from '../shared/types.ts';
 
@@ -55,7 +56,7 @@ function specFileFromInput(session: Session, text: string): string | null {
  * the user, or the user's own words saved as the spec. A `smith-tasks` block at its end
  * becomes the first cards; without one the team is asked to break the goal down itself.
  */
-export function startGoal(session: Session, input: string): GoalChatMessage {
+export function startGoal(session: Session, input: string, terms?: Required<GoalTerms>): GoalChatMessage {
   const board = boardStore.get(session.id);
   syncPeers(session);
 
@@ -76,9 +77,10 @@ export function startGoal(session: Session, input: string): GoalChatMessage {
     fs.writeFileSync(specPath, `${specText}\n`, 'utf-8');
   }
 
-  let tasks: SpecTasks | null;
+  let tasks: SpecTasks | null = null;
   try {
-    tasks = parseSpecTasks(specText);
+    // In Goal mode each round is planned from what the checks say.
+    if (!terms) tasks = parseSpecTasks(specText);
   } catch (err: any) {
     // Starting anyway would spend turns on planning what the user has already planned.
     return sessionChat.post(session.id, {
@@ -87,7 +89,7 @@ export function startGoal(session: Session, input: string): GoalChatMessage {
       content: `The goal was not started, because the task list in the spec cannot be used: ${err.message}\n\nFix the \`smith-tasks\` block and send the goal again.`
     });
   }
-  board.startGoal(goalText, specPath, tasks);
+  board.startGoal(goalText, specPath, tasks, terms);
 
   session.macroGoal = goalText;
   session.specPath = specPath;
@@ -98,7 +100,9 @@ export function startGoal(session: Session, input: string): GoalChatMessage {
   return sessionChat.post(session.id, {
     sender: 'board',
     kind: 'info',
-    content: tasks
+    content: terms
+      ? `Goal started. Smith runs your ${terms.checks.length === 1 ? 'check' : `${terms.checks.length} checks`} now, and again after each round, for up to ${terms.rounds} rounds or ${terms.minutes} minutes. ${peers.length} worker(s) on the team.`
+      : tasks
       ? `Goal started with ${tasks.tasks.length} card(s) from the spec. ${peers.length} worker(s) on the team.${tasks.problems?.length ? `\n\nThe spec needs a look:\n${tasks.problems.map(p => `- ${p}`).join('\n')}` : ''}`
       : `Goal started. The spec has no task list, so the team will break it into cards first. ${peers.length} worker(s) on the team.`
   });
@@ -191,13 +195,36 @@ function messageWorkers(session: Session, text: string, to: string[]): GoalChatM
   return message;
 }
 
+/** The text of a goal that came with a file: the file is the goal, and what was typed adds to it. */
+const withFile = (typed: string, file?: ChatFile) => (file ? [file.text.trim(), typed && `## Also\n\n${typed}`].filter(Boolean).join('\n\n') : typed);
+
+/** Starts a goal in Goal mode: the team works in rounds until the user's checks pass. */
+function pursueGoal(session: Session, input: string, file: ChatFile | undefined, until: unknown): GoalChatMessage {
+  const terms = readTerms(until);
+  const { data } = boardStore.get(session.id);
+  if (Object.keys(session.agents).length === 0) throw new BoardError('bad_state', 'This session has no workers.');
+  if (data.brainstorm) throw new BoardError('bad_state', 'A plan is being worked out. Start or stop it first.');
+  if (data.goal.status === 'running' || data.goal.status === 'paused') throw new BoardError('bad_state', 'The team is still on another goal. Start this one when that is finished.');
+  const text = withFile(input.trim(), file);
+  const protect = terms.protect.length > 0 ? `\n\nProtected: ${terms.protect.map(p => `\`${p}\``).join(', ')}` : '';
+  sessionChat.post(session.id, { sender: 'user', kind: 'goal', content: `${text}\n\nDone when these succeed:\n${terms.checks.map(c => `- \`${c}\``).join('\n')}${protect}` });
+  return startGoal(session, text, terms);
+}
+
+/** Ends a paused goal of Goal mode with what is finished. */
+export function stopGoal(session: Session) {
+  boardStore.get(session.id).stopGoal();
+}
+
 /**
  * Routes what the user typed in the session chat:
  * a message that tags workers goes to them, and a question that tags nobody to one of the strongest;
  * in plan mode it goes to the planners; a first message starts a goal; "resume" resumes a paused one; with one question open it is
  * the answer; otherwise it becomes a new card for the team.
  */
-export function handleUserInput(session: Session, input: string, mode: ChatMode = 'build', file?: ChatFile): GoalChatMessage {
+export function handleUserInput(session: Session, input: string, mode: ChatMode = 'build', file?: ChatFile, until?: unknown): GoalChatMessage {
+  if (mode === 'goal') return pursueGoal(session, input, file, until);
+  if (until !== undefined) throw new BoardError('invalid', '`until` goes with mode "goal".');
   const typed = input.trim();
   /** For readers who get the message and not the file. */
   const text = file ? `${typed}\n\nAttached file ${file.name}:\n\n${file.text}`.trim() : typed;
@@ -241,7 +268,7 @@ export function handleUserInput(session: Session, input: string, mode: ChatMode 
 
   const status = board.data.goal.status;
   if (status === 'idle' || status === 'completed') {
-    return startGoal(session, file ? [file.text.trim(), typed && `## Also\n\n${typed}`].filter(Boolean).join('\n\n') : text);
+    return startGoal(session, withFile(typed, file));
   }
 
   if (status === 'paused' && /^(resume|continue|go on|carry on|proceed)[.!]?$/i.test(text)) {
@@ -337,11 +364,14 @@ async function announce(sessionId: string, entry: BoardLogEntry) {
         sender: 'board',
         kind: 'completed',
         cardId: entry.cardId,
-        content: `Goal verified and complete: ${done} work card(s) merged into \`${session.worktree.branch}\`.\n\n${entry.detail || ''}`,
+        content: board.data.goal.pursuit ? entry.detail || '' : `Goal verified and complete: ${done} work card(s) merged into \`${session.worktree.branch}\`.\n\n${entry.detail || ''}`,
         diffSummary
       });
       break;
     }
+    case 'round_checked':
+      sessionChat.post(sessionId, { sender: 'board', kind: 'info', content: entry.detail || '' });
+      break;
     case 'verify_failed':
       sessionChat.post(sessionId, { sender: 'board', kind: 'info', cardId: entry.cardId, content: `Verification failed: ${entry.detail || ''}\n\nThe team is working on it.` });
       break;

@@ -114,6 +114,10 @@ export const LIMITS = {
   offerMs: 10 * 60_000,
   /** How long a review is kept for a free worker of at least the author's tier. */
   reviewerWaitMs: 5 * 60_000,
+  /** A check of a goal that runs longer than this has failed. */
+  checkMs: 30 * 60_000,
+  /** How much of the end of a check's output is kept. */
+  checkOutputChars: 3000,
   /** The longest texts a peer may write. Longer ones are refused, so nothing is lost unnoticed. */
   summaryChars: 600,
   noteChars: 2000
@@ -140,8 +144,58 @@ export interface GoalState {
   /** Set with it when finished work waits for a review nobody can do; the user may let it in without. */
   waitingForReview?: boolean;
   verifyCommands: string[];
+  /** Goal mode: the team works in rounds until these checks pass. */
+  pursuit?: Pursuit;
   startedAt?: number;
   completedAt?: number;
+}
+
+/** What the user sets when they start a goal in Goal mode. */
+export interface GoalTerms {
+  /** Commands that all exit with 0 once the goal is met. */
+  checks: string[];
+  /** Files no card may change, as scope patterns. */
+  protect?: string[];
+  rounds?: number;
+  minutes?: number;
+}
+
+export const GOAL_DEFAULTS = { rounds: 10, minutes: 120 } as const;
+export const GOAL_MOST = { checks: 10, rounds: 50, minutes: 24 * 60 } as const;
+
+export interface CheckResult {
+  command: string;
+  passed: boolean;
+  /** Absent if it could not be started or was stopped for taking too long. */
+  exitCode?: number;
+  seconds: number;
+  /** The end of what it printed. Kept for the latest round only. */
+  output?: string;
+}
+
+export interface Round {
+  /** 0 is the check before any work. */
+  n: number;
+  startedAt: number;
+  /** The card that plans it. Absent for round 0 and for a round the user began with a request. */
+  planCardId?: string;
+  request?: string;
+  checkedAt?: number;
+  /** The commit that was checked. */
+  commit?: string;
+  results?: CheckResult[];
+}
+
+export interface Pursuit extends Required<GoalTerms> {
+  history: Round[];
+  /** What is left before the user is asked. Resuming after either ran out gives both anew. */
+  roundsLeft: number;
+  msLeft: number;
+  /** Since when `msLeft` is running down. Absent while the goal is paused or nobody can work. */
+  runningSince?: number;
+  checkingSince?: number;
+  /** Protected files are compared with this commit. */
+  protectedAt?: string;
 }
 
 /** A plan being worked out between the user and the strongest workers, before a goal starts. */
