@@ -92,6 +92,8 @@ describe('The installed CLIs still answer the questions Smith asks', () => {
       expect(engine.getModels(harness).length, 'models').toBeGreaterThan(0);
       const [tools] = await listCliTools([harness], fs.mkdtempSync(path.join(os.tmpdir(), 'smith-tools-')), true);
       expect(tools.error, 'MCP servers and skills').toBeUndefined();
+      // Claude Code lists its own commands with the user's skills and marks them.
+      if (harness === 'claude') expect(tools.skills.map(s => s.id)).not.toContain('compact');
     } finally {
       config.agentBinaries = fakes;
     }

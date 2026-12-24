@@ -25,9 +25,11 @@ const print = x => console.log(JSON.stringify(x));
 if (args[0] === '--version') console.log('9.9.9');
 else if (args[0] === 'run') console.log(process.env.OPENCODE_CONFIG_CONTENT);
 else if (args[0] === '-p') lines(m => print({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {
-  initialize: { commands: [{ name: 'notes', description: 'Takes notes' }] },
-  mcp_status: { mcpServers: [{ name: 'plugin:play:wright', scope: 'dynamic', config: { env: { K: 'private-key' } } }, { name: 'shop', scope: 'project' }] },
-  get_context_usage: { skills: { skillFrontmatter: [{ name: 'notes', source: 'userSettings' }, { name: 'kit:draw', source: 'plugin', pluginName: 'kit' }, { name: 'loop', source: 'built-in' }] } }
+  initialize: { commands: [
+    { name: 'notes', description: 'Takes notes', source: 'user' }, { name: 'check', source: 'project' }, { name: 'kit:draw' },
+    { name: 'suite:docs', source: 'synced' }, { name: 'compact', builtin: true }, { name: 'research', source: 'workflow', builtin: true }
+  ] },
+  mcp_status: { mcpServers: [{ name: 'plugin:play:wright', scope: 'dynamic', config: { env: { K: 'private-key' } } }, { name: 'shop', scope: 'project' }] }
 }[m.request.subtype] } }));
 else if (args[0] === 'serve') {
   const from = Date.now();
@@ -72,8 +74,9 @@ describe('what the CLIs have configured', () => {
     expect(claude).toMatchObject({
       selectable: true,
       mcpServers: [{ id: 'shop', source: 'this repository' }, { id: 'plugin:play:wright', name: 'wright', source: 'play plugin' }],
-      skills: [{ id: 'kit:draw', source: 'kit plugin' }, { id: 'notes', description: 'Takes notes' }]
+      skills: [{ id: 'check', source: 'this repository' }, { id: 'kit:draw', source: 'kit plugin' }, { id: 'notes', description: 'Takes notes' }, { id: 'suite:docs' }]
     });
+    expect(claude.skills.filter(s => s.source).map(s => s.id)).toEqual(['check', 'kit:draw']);
     expect(opencode.mcpServers.map(s => s.id)).toEqual(['shop']);
     expect(opencode.skills.map(s => s.id)).toEqual(['notes']);
     expect(codex.mcpServers.map(s => s.id)).toEqual(['docs']);
@@ -161,7 +164,7 @@ describe('a saved team', () => {
     expect(Object.values(body.agents).map((a: any) => [a.config.workerId, a.config.model, a.config.tier])).toEqual([['claude-1', 'opus', 3], ['opencode-1', 'glm', 1]]);
     expect(body.reviewMode).toBe('thorough');
     expect(body.customizations.off).toEqual({
-      claude: { mcpServers: ['plugin:play:wright'], skills: ['kit:draw', 'notes'] },
+      claude: { mcpServers: ['plugin:play:wright'], skills: ['check', 'kit:draw', 'notes', 'suite:docs'] },
       opencode: { mcpServers: ['shop'], skills: ['notes'] }
     });
     const own = await request(app).post('/api/v1/sessions').send({ name: 'Own review', repoPath: repo, team: saved.body.id, reviewMode: 'fast', off: {} });

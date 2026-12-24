@@ -63,7 +63,10 @@ function jsonLines(proc: ChildProcess, onMessage: (message: any) => void) {
   });
 }
 
-/** Claude Code answers control requests on stdin before any prompt is sent. */
+/**
+ * Claude Code answers control requests on stdin before any prompt is sent. Its commands include the
+ * skills. `get_context_usage` lists those too, but it counts tokens first and can take a minute.
+ */
 function listClaude(bin: string, cwd: string): Promise<Listing> {
   const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--settings', '{"disableAllHooks":true}'];
   return withCli(bin, args, { cwd, stdin: true }, proc => new Promise((resolve, reject) => {
@@ -73,22 +76,24 @@ function listClaude(bin: string, cwd: string): Promise<Listing> {
       const { request_id: id, response, error } = message.response || {};
       if (error) return reject(new Error(String(error).slice(0, 200)));
       answers[id] = response || {};
-      if (!answers.commands || !answers.servers || !answers.context) return;
-      const described = new Map<string, string>((answers.commands.commands || []).map((c: any) => [c.name, c.description]));
+      if (!answers.commands || !answers.servers) return;
       resolve({
         mcpServers: (answers.servers.mcpServers || []).map((s: any) => {
           const plugin = /^plugin:([^:]+):(.+)$/.exec(s.name);
           return { id: s.name, name: plugin ? plugin[2] : s.name, source: plugin ? `${plugin[1]} plugin` : s.scope === 'project' ? 'this repository' : undefined };
         }),
-        skills: (answers.context.skills?.skillFrontmatter || [])
-          .filter((s: any) => s.source !== 'built-in')
-          .map((s: any) => ({ id: s.name, name: s.name, description: text(described.get(s.name)), source: s.pluginName ? `${s.pluginName} plugin` : s.source === 'projectSettings' ? 'this repository' : undefined }))
+        skills: (answers.commands.commands || [])
+          .filter((c: any) => !c.builtin)
+          .map((c: any) => {
+            // Only what a plugin brings has no source; its name starts with the plugin's.
+            const plugin = c.source ? undefined : /^([^:]+):/.exec(c.name)?.[1];
+            return { id: c.name, name: c.name, description: text(c.description), source: plugin ? `${plugin} plugin` : c.source === 'project' ? 'this repository' : undefined };
+          })
       });
     });
     const ask = (id: string, subtype: string) => proc.stdin!.write(`${JSON.stringify({ type: 'control_request', request_id: id, request: { subtype } })}\n`);
     ask('commands', 'initialize');
     ask('servers', 'mcp_status');
-    ask('context', 'get_context_usage');
   }));
 }
 
